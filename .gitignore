@@ -1,0 +1,31 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+# build outputs / local data
+MeetingPilot.app/
+Clarie.app/
+bin/capture
+bin/overlay
+bin/asr
+bin/perms
+bin/detect
+*.mp4
+*.wav
+sessions/
+config/glossary.txt
+.claude/launch.json
+supabase/.temp/
+dist/
+.wrangler/
+# launch video project (local only, not pushed)
+video/
+dist-win/
+# secrets and local credentials
+.env
+.env.*
+.dev.vars
+*.p12
+*.pfx
+*.pem
+*.key

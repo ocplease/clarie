@@ -1,0 +1,42 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Click "Record meeting"
+        2. Pick the Zoom window
+        3. …
+  - type: dropdown
+    id: os
+    attributes:
+      label: Platform
+      options: [macOS (Apple silicon), macOS (Intel), Windows 10, Windows 11]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Clarie version
+      description: Settings → Data → Version
+  - type: input
+    id: app
+    attributes:
+      label: Meeting app
+      placeholder: Zoom, Teams, Google Meet in Chrome, …
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant part of `~/MeetingPilot-Data/backend.log` (or the session's log). Remove anything private first.
+      render: text

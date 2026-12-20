@@ -1,0 +1,67 @@
+# Publish a Windows build from the cloud: ./publish.sh windows on a Linux runner, for when it can't run on a Mac (a company network
+# that holds R2 downloads for a scan, or blocks pushes). It takes the build that windows.yml staged on R2 under ci/windows/<build>/,
+# checks each file's sha256 against the manifest, uploads them and puts updates/latest-windows.json last; then checks the site
+# serves that build. Actions → publish-windows → Run workflow (on main), with the build number and, optionally, the release notes.
+# Needs the CLOUDFLARE_R2_TOKEN secret (an API token that can edit the clarie-downloads bucket), as windows.yml does.
+name: publish-windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Windows build to publish (staged by the windows workflow under ci/windows/<build>/; kept 7 days)"
+        required: true
+        type: string
+      notes:
+        description: "Release notes (empty: the Mac release notes of the same build)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-windows
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BUILD: ${{ inputs.build }}
+      NOTES: ${{ inputs.notes }}
+    steps:
+      - name: Check the build number
+        run: |
+          if ! [[ "$BUILD" =~ ^[0-9]+$ ]]; then echo "::error::build must be digits only (got: \"$BUILD\")"; exit 1; fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install zsh and wrangler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zsh
+          npm install -g wrangler@4.169.1
+          npx --no-install wrangler --version     # publish.sh runs npx wrangler: it must find this one
+
+      - name: Publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_R2_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: ./publish.sh windows
+
+      - name: Check the site serves it
+        run: |
+          for i in 1 2 3 4 5 6; do
+            live=$(curl -fsS -m 30 "https://clarie.card0.app/updates/latest-windows.json?t=$(date +%s)" \
+              | python3 -c 'import json, sys; print(int(json.load(sys.stdin)["build"]))') || live=
+            if [ "$live" = "$BUILD" ]; then echo "latest-windows.json is build $live"; exit 0; fi
+            echo "latest-windows.json is build ${live:-?}, not $BUILD (try $i of 6)"; sleep 10
+          done
+          echo "::error::https://clarie.card0.app/updates/latest-windows.json does not show build $BUILD"; exit 1

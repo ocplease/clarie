@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.meetingpilot.asr</string><key>CFBundleName</key><string>Clarie</string>
+<key>NSMicrophoneUsageDescription</key><string>Clarie records your microphone so your own voice is transcribed in meetings.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Clarie uses macOS speech recognition to turn meeting audio into subtitles when the Whisper model can't run on this Mac.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Clarie reads your upcoming meetings to remind you before they start and to name the recordings.</string>
+<key>NSCalendarsUsageDescription</key><string>Clarie reads your upcoming meetings to remind you before they start and to name the recordings.</string>
+</dict></plist>

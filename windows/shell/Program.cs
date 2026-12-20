@@ -1,0 +1,160 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+
+namespace Clarie
+{
+    /// Where everything lives.
+    /// Packaged (made by windows/package.ps1): <install>\Clarie.exe, <install>\app\{backend,web,config,bin,version.json},
+    /// <install>\python\python.exe. Development build: the repo above windows\shell\bin\..., with its .venv and the Python
+    /// helpers in windows\helpers.
+    static class Paths
+    {
+        public const int Port = 8765;
+        public static readonly string Origin = "http://127.0.0.1:" + Port;
+        public static readonly string Exe = Process.GetCurrentProcess().MainModule.FileName;
+        public static readonly string ExeDir = Path.GetDirectoryName(Exe);
+        public static readonly string BundledDir = Path.Combine(ExeDir, "app");
+        static readonly string bundledPython = Path.Combine(ExeDir, "python", "python.exe");
+        public static readonly bool IsPackaged = File.Exists(Path.Combine(BundledDir, "backend", "server.py")) && File.Exists(bundledPython);
+        public static readonly string ProjectDir = IsPackaged ? BundledDir : FindRepo();
+        public static readonly string Python = IsPackaged ? bundledPython : Path.Combine(ProjectDir, ".venv", "Scripts", "python.exe");
+        /// native helpers always come from the install (a hot patch only carries backend/web/config)
+        public static readonly string Bin = IsPackaged ? Path.Combine(BundledDir, "bin") : Path.Combine(ProjectDir, "windows", "helpers");
+
+        public static readonly string Local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Clarie");
+        /// In-app hot updates (backend/updater.py) unpack a newer backend + dashboard here, leaving the install untouched.
+        public static readonly string PatchDir = Path.Combine(Local, "patch");
+        public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "MeetingPilot-Data");
+
+        static string FindRepo()
+        {
+            for (var d = new DirectoryInfo(ExeDir); d != null; d = d.Parent)
+                if (File.Exists(Path.Combine(d.FullName, "backend", "server.py"))) return d.FullName;
+            return ExeDir;
+        }
+
+        static (int build, string shell)? VersionInfo(string dir)
+        {
+            try
+            {
+                var j = Json.Obj(File.ReadAllText(Path.Combine(dir, "version.json")));
+                return (Convert.ToInt32(j.TryGetValue("build", out var b) ? b ?? 0 : 0), j.TryGetValue("shell", out var s) ? s as string ?? "" : "");
+            }
+            catch { return null; }
+        }
+
+        /// Directory the backend runs from: the hot patch when it applies, else the install (packaged) or the repo (dev).
+        /// The patch is used only while it matches this install's native shell and is newer than what the install carries;
+        /// otherwise it is stale (e.g. left over from before a full update) and removed.
+        public static string BackendDir()
+        {
+            if (!IsPackaged) return ProjectDir;
+            var p = VersionInfo(PatchDir);
+            var b = VersionInfo(BundledDir);
+            if (p != null && b != null)
+            {
+                if (p.Value.shell == b.Value.shell && p.Value.build > b.Value.build && File.Exists(Path.Combine(PatchDir, "backend", "server.py")))
+                    return PatchDir;
+                try { Directory.Delete(PatchDir, true); } catch (Exception e) { Log.Write("stale patch not removed: " + e.Message); }
+            }
+            return BundledDir;
+        }
+    }
+
+    static class Json
+    {
+        static readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+        public static Dictionary<string, object> Obj(string s) => js.DeserializeObject(s) as Dictionary<string, object> ?? new Dictionary<string, object>();
+        public static string Str(object o) => js.Serialize(o);
+    }
+
+    /// The shell's own few lines (backend output goes to MeetingPilot-Data\backend.log).
+    static class Log
+    {
+        static readonly object gate = new object();
+        static readonly string path = Path.Combine(Paths.Local, "shell.log");
+
+        public static void Write(string line)
+        {
+            lock (gate)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Paths.Local);
+                    if (File.Exists(path) && new FileInfo(path).Length > 1 << 20) File.Delete(path);
+                    File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + line + Environment.NewLine);
+                }
+                catch { }
+            }
+        }
+    }
+
+    static class Program
+    {
+        const string MutexName = @"Local\ClarieApp", ShowEventName = @"Local\ClarieApp.Show";
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            var hidden = Array.IndexOf(args, "--hidden") >= 0;        // autostart: straight to the tray
+            // "relaunch" starts a fresh copy with --wait-pid: let the old one finish quitting before taking over
+            var w = Array.IndexOf(args, "--wait-pid");
+            if (w >= 0 && w + 1 < args.Length && int.TryParse(args[w + 1], out var pid))
+            {
+                try { using (var old = Process.GetProcessById(pid)) old.WaitForExit(90_000); } catch (ArgumentException) { }
+            }
+
+            // same id as the installer's shortcuts, so the taskbar groups the window with the pinned/Start-menu icon
+            try { Win32.SetCurrentProcessExplicitAppUserModelID("Clarie.App"); } catch { }
+
+            // Single instance. A second launch (the user, or the backend running MP_APP_EXE when it notices a meeting)
+            // asks the running copy to show its window, and leaves.
+            var show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+            var mutex = new Mutex(true, MutexName, out var first);
+            if (!first)
+            {
+                Win32.AllowSetForegroundWindow(Win32.ASFW_ANY);     // lets the running copy come to the front
+                show.Set();
+                return 0;
+            }
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            // an error in a handler is logged instead of ending Clarie (and with it the recording the backend is making)
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) => Log.Write("error: " + e.Exception);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => Log.Write("crash: " + e.ExceptionObject);
+
+            try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+            catch (WebView2RuntimeNotFoundException)
+            {
+                if (MessageBox.Show("Clarie 需要 Microsoft Edge WebView2 运行时。\n点「确定」打开下载页面,安装后再打开 Clarie。\n\n"
+                                    + "Clarie needs the Microsoft Edge WebView2 Runtime. Click OK to download it, then open Clarie again.",
+                                    "Clarie", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.OK)
+                    OpenExternal("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
+                return 1;
+            }
+
+            Log.Write($"start {(Paths.IsPackaged ? "packaged" : "dev")} {Paths.Exe}");
+            var form = new MainForm(hidden);
+            // the show request arrives on a pool thread; hand it to the UI thread
+            ThreadPool.RegisterWaitForSingleObject(show, (_, __) => { try { form.BeginInvoke((Action)form.ShowMain); } catch { } }, null, -1, false);
+            Application.Run(new ApplicationContext());     // no main form: closing the window only hides it; MainForm.Quit ends the loop
+            GC.KeepAlive(mutex);
+            return 0;
+        }
+
+        /// Default browser, for links that leave the dashboard. Only web/mail links.
+        public static void OpenExternal(string url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "https" && u.Scheme != "http" && u.Scheme != "mailto")) return;
+            try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); } catch (Exception e) { Log.Write("open " + url + ": " + e.Message); }
+        }
+    }
+}

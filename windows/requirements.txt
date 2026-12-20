@@ -1,0 +1,10 @@
+# Python packages bundled with Clarie for Windows (windows/package.ps1 installs them into the bundled CPython 3.12).
+# Changing this file changes the "shell" id in version.json, i.e. installed copies get a full update, not a hot patch.
+anthropic
+av
+imageio-ffmpeg
+truststore
+numpy
+faster-whisper>=1.1        # local Whisper on CPU (CTranslate2); pulls ctranslate2, onnxruntime (VAD), tokenizers
+# what the Windows helpers (capture.py, overlay.py, detect.py, perms.py in windows/helpers) need
+-r helpers/requirements.txt

@@ -1,0 +1,26 @@
+{
+  "supabase_url": "https://zpyjjfgvvsmryfamgthm.supabase.co",
+  "supabase_publishable_key": "sb_publishable__lR7qgoDNFqXzRSqP99g-w_NoKtvCXE",
+  "update_url": "https://clarie.card0.app/updates/latest.json",
+  "download_url": "https://clarie.card0.app/download",
+  "credits_per_hour": 15,
+  "plans": {
+    "free": {
+      "price": 0,
+      "credits": 50,
+      "meetings": "~3 meetings / month"
+    },
+    "pro": {
+      "price": 9.9,
+      "credits": 500,
+      "meetings": "~33 meetings / month"
+    },
+    "max": {
+      "price": 19.9,
+      "credits": 1500,
+      "meetings": "~100 meetings / month"
+    }
+  },
+  "live_credits_per_hour": 15,
+  "live_url": "wss://clarie-live.card0.app/v1/live"
+}

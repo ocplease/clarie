@@ -1,0 +1,7 @@
+# Copy to glossary.txt and add your own product names, system names and people (one per line).
+# These bias the speech recognizer toward your vocabulary. glossary.txt is git-ignored.
+n8n
+hotfix
+staging
+QA
+SOR

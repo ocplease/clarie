@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Clarie</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#f6f6f0;color:#252525;font:15px/1.6 -apple-system,"PingFang SC",sans-serif}
+.c{background:#fff;border:.5px solid #ddddd5;border-radius:20px;padding:32px 40px;max-width:420px;text-align:center}
+h1{font:400 28px/1.2 Fraunces,ui-serif,"New York",Georgia,serif;margin:0 0 10px}p{color:#686864;margin:0}
+</style></head><body><div class="c"><img src="/static/logo.png" alt="" style="width:64px;height:64px;object-fit:contain;margin-bottom:6px"><h1 id="h">Clarie</h1><p id="m">…</p></div>
+<script>
+// Opened in the system browser after Google sign-in, email confirmation or Stripe checkout.
+// It hands the result to the Clarie app (which owns the PKCE verifier / the session) via the local server.
+const q=new URLSearchParams(location.search), h=document.getElementById('h'), m=document.getElementById('m');
+const post=(p,b)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+(async()=>{
+ if(q.get('checkout')){
+  await post('/api/notify',{ev:'billing_changed'}).catch(()=>{});
+  h.textContent=q.get('checkout')==='success'?'Payment complete · 支付成功':'Checkout cancelled · 已取消';
+  m.textContent='You can close this tab and return to Clarie. 可以关闭此页面,回到 Clarie。';return}
+ const err=q.get('error_description')||q.get('error');
+ if(err){h.textContent='Sign-in failed · 登录失败';m.textContent=err;return}
+ const code=q.get('code');
+ if(!code){h.textContent='Nothing to do here';m.textContent='No sign-in code in this link.';return}
+ const r=await post('/api/auth/code',{code}).catch(()=>null);
+ if(r&&r.ok){h.textContent='Signed in · 登录成功';m.textContent='Return to the Clarie app — you can close this tab. 请回到 Clarie 应用,可以关闭此页面。'}
+ else{h.textContent='Could not reach Clarie';m.textContent='Make sure the Clarie app is running, then try again. 请确认 Clarie 正在运行后重试。'}
+})();
+</script></body></html>

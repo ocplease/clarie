@@ -1,0 +1,6 @@
+# Packages the Windows helpers import, on top of ../requirements.txt (tkinter, ctypes and winreg come with CPython).
+numpy>=1.26               # capture.py: audio buffers, mixing, 48 kHz -> 16 kHz, frame copies
+av>=18                    # capture.py: writes out.mp4 live (libx264 + AAC, both in the PyAV Windows wheel); API checked against 18.1.1
+pillow>=10                # capture.py thumbnails (JPEG), detect.py app icon in the bar (ImageTk)
+soundcard>=0.4.6          # capture.py: WASAPI loopback of the default output + the default microphone, any sample rate; pure Python (cffi). 0.4.6: numpy 2, and silence is filled with zeros when nothing plays
+windows-capture>=2.0.1    # capture.py: Windows.Graphics.Capture by HWND (covered and GPU-drawn windows, cursor, no border on Windows 11). It depends on opencv-python only for an unused save-to-file helper: installing it with --no-deps saves ~90 MB (capture.py stubs cv2 when it is missing)

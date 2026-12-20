@@ -1,0 +1,280 @@
+# Windows build: package Clarie (windows/package.ps1), smoke-test the bundled Python, the backend, the helpers, the
+# installer and the app shell. A build of main is staged on R2 for ./publish.sh windows; other builds are kept as artifacts.
+name: windows
+
+on:
+  push:
+    branches: [main, feat/windows]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.event_name }}-${{ github.ref }}     # a pull request's run must not cancel the push to main it was merged into
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0          # the build number is the commit count
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: astral-sh/setup-uv@v10.4.0
+
+      - name: Inno Setup
+        run: |
+          $found = (Get-Command iscc -ErrorAction SilentlyContinue) -or
+                   (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue)
+          if (-not $found) { choco install innosetup -y --no-progress }
+          Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | ForEach-Object FullName
+
+      - name: Package
+        env:
+          SIGN_PFX: ${{ secrets.SIGN_PFX }}
+          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+        run: ./windows/package.ps1
+
+      - name: "Smoke test: backend, helpers, shutdown on stdin EOF"
+        run: |
+          $A = (Resolve-Path dist-win\Clarie).Path
+          $py = "$A\python\python.exe"
+          $data = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP mpdata)
+          function State { try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8765/api/state).StatusCode -eq 200 } catch { $false } }
+
+          # started the way Clarie.exe starts it: hidden console, stdin a pipe that stays open (its output goes to this log)
+          $psi = [System.Diagnostics.ProcessStartInfo]::new($py, "`"$A\app\backend\server.py`"")
+          $psi.WorkingDirectory = "$A\app\backend"
+          $psi.UseShellExecute = $false
+          $psi.RedirectStandardInput = $true
+          foreach ($kv in @{ MP_PORT = '8765'; MP_DATA = "$data"; MP_BIN = "$A\app\bin"; MP_PLATFORM = 'windows'; PYTHONUNBUFFERED = '1';
+                             PYTHONNOUSERSITE = '1'; PYTHONDONTWRITEBYTECODE = '1' }.GetEnumerator()) { $psi.Environment[$kv.Key] = $kv.Value }
+          $psi.Environment.Remove('PYTHONPATH') | Out-Null; $psi.Environment.Remove('PYTHONHOME') | Out-Null
+          $p = [System.Diagnostics.Process]::Start($psi)
+          try {
+            $deadline = (Get-Date).AddSeconds(90)        # first start: Defender scans the fresh Python
+            while (-not (State)) {
+              if ($p.HasExited) { throw "backend exited early ($($p.ExitCode))" }
+              if ((Get-Date) -gt $deadline) { throw 'backend did not answer /api/state within 90 s' }
+              Start-Sleep -Milliseconds 500
+            }
+            Write-Host "backend up"
+
+            $out = & $py -E -s "$A\app\bin\perms.py" status
+            if ($LASTEXITCODE -ne 0) { throw "perms.py status failed ($LASTEXITCODE)" }
+            Write-Host "perms.py status: $out"
+            $out = & $py -E -s "$A\app\bin\capture.py" --list-windows
+            if ($LASTEXITCODE -ne 0) { throw "capture.py --list-windows failed ($LASTEXITCODE)" }
+            $list = ($out -join "`n") | ConvertFrom-Json -NoEnumerate
+            if ($list -isnot [array]) { throw "capture.py --list-windows: not a JSON array: $out" }
+            Write-Host "capture.py --list-windows: $($list.Count) windows"
+
+            $w = Invoke-RestMethod -TimeoutSec 60 'http://127.0.0.1:8765/api/windows?nothumbs'
+            if ($null -eq $w.windows) { throw '/api/windows: no "windows" list' }
+            Write-Host "/api/windows: $(@($w.windows).Count) windows"
+            $perm = Invoke-RestMethod -TimeoutSec 140 http://127.0.0.1:8765/api/perms
+            Write-Host "/api/perms: $($perm | ConvertTo-Json -Compress -Depth 4)"
+
+            # how the shell stops it: close stdin; it has to exit by itself
+            $p.StandardInput.Close()
+            if (-not $p.WaitForExit(60000)) { throw 'backend still running 60 s after stdin closed' }
+            Write-Host "backend exited after stdin EOF ($($p.ExitCode))"
+          } catch {
+            Get-ChildItem $data -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { "---- $($_.FullName)"; Get-Content -Tail 200 $_.FullName }
+            throw
+          } finally {
+            if (-not $p.HasExited) { $p.Kill($true) }
+          }
+
+      - name: "Smoke test: faster-whisper (CTranslate2) transcribes"
+        run: |
+          $py = (Resolve-Path dist-win\Clarie\python\python.exe).Path
+          $code = @'
+          import numpy as np, faster_whisper, os
+          sr = 16000; t = np.arange(sr * 3) / sr
+          audio = np.concatenate([0.1 * np.sin(2 * np.pi * 440 * t), np.zeros(sr)]).astype(np.float32)   # a tone, then silence
+          m = faster_whisper.WhisperModel("tiny", device="cpu", compute_type="int8", download_root=os.path.join(os.environ["RUNNER_TEMP"], "whisper"))
+          segs, info = m.transcribe(audio, beam_size=1)
+          print("ok:", info.language, round(info.duration, 1), [s.text for s in segs])
+          '@
+          $f = Join-Path $env:RUNNER_TEMP whisper_smoke.py
+          Set-Content -Encoding utf8NoBOM $f $code
+          & $py -I $f
+          if ($LASTEXITCODE -ne 0) { throw "faster-whisper failed ($LASTEXITCODE)" }
+
+      - name: "Smoke test: installer, app shell, uninstaller"
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'Clarie Install'      # a space in the path on purpose
+          $log = Join-Path $env:RUNNER_TEMP setup.log
+          $s = Start-Process dist-win\Clarie-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', "/DIR=`"$dir`"", "/LOG=`"$log`"" -Wait -PassThru
+          if ($s.ExitCode -ne 0) { Get-Content $log -Tail 80; throw "setup failed ($($s.ExitCode))" }
+          foreach ($f in 'Clarie.exe', 'python\python.exe', 'app\backend\server.py', 'app\version.json', 'runtimes\win-x64\native\WebView2Loader.dll') {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "not installed: $f" }
+          }
+          Write-Host "installed: $(Get-Content "$dir\app\version.json")"
+
+          # the shell starts the backend (tray only, no window needed)...
+          function State { try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8765/api/state).StatusCode -eq 200 } catch { $false } }
+          $app = Start-Process "$dir\Clarie.exe" -ArgumentList '--hidden' -PassThru
+          $deadline = (Get-Date).AddSeconds(90)
+          while (-not (State)) {
+            if ($app.HasExited) { throw "Clarie.exe exited ($($app.ExitCode))" }
+            if ((Get-Date) -gt $deadline) {
+              Get-Content "$env:USERPROFILE\MeetingPilot-Data\backend.log" -Tail 200 -ErrorAction SilentlyContinue
+              Get-Content "$env:LOCALAPPDATA\Clarie\shell.log" -ErrorAction SilentlyContinue
+              throw 'the shell did not bring the backend up within 90 s'
+            }
+            Start-Sleep -Milliseconds 500
+          }
+          Write-Host "shell started the backend"
+          # ...a second launch hands over to the running copy and leaves...
+          $second = Start-Process "$dir\Clarie.exe" -PassThru
+          if (-not $second.WaitForExit(20000)) { $second.Kill(); throw 'second instance did not exit' }
+          if ($app.HasExited) { throw 'first instance exited after the second launch' }
+          Write-Host "single instance ok"
+          # ...and if the shell dies, the job object takes the backend with it
+          Stop-Process -Id $app.Id -Force
+          $deadline = (Get-Date).AddSeconds(15)
+          while ((State) -or (Get-Process python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\*" })) {
+            if ((Get-Date) -gt $deadline) { throw 'backend outlived the killed shell' }
+            Start-Sleep -Milliseconds 500
+          }
+          Write-Host "backend ended with the shell"
+          Get-Content "$env:LOCALAPPDATA\Clarie\shell.log" -ErrorAction SilentlyContinue
+
+          # ...a manual install while Clarie sits in the tray with its backend running (what people do: download the installer
+          # again and run it): Setup ends Clarie and its Python itself, before changing anything, and the install goes through
+          $app = Start-Process "$dir\Clarie.exe" -ArgumentList '--hidden' -PassThru
+          $deadline = (Get-Date).AddSeconds(90)
+          while (-not (State)) { if ((Get-Date) -gt $deadline) { throw 'the shell did not bring the backend up before the tray test' }; Start-Sleep -Milliseconds 500 }
+          $s = Start-Process dist-win\Clarie-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', "/LOG=`"$env:RUNNER_TEMP\setup-tray.log`"" -Wait -PassThru
+          Select-String -Path "$env:RUNNER_TEMP\setup-tray.log" -Pattern 'ending Clarie|in use|powershell did not run|stopping before' | ForEach-Object { $_.Line } | Select-Object -First 25
+          if ($s.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup-tray.log" -Tail 60; Get-Content "$env:LOCALAPPDATA\Clarie\shell.log" -Tail 20 -ErrorAction SilentlyContinue; throw "setup over a running Clarie (tray) failed ($($s.ExitCode))" }
+          if (-not $app.HasExited) { throw 'Clarie.exe is still running after setup replaced it' }
+          if (Get-Process python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\*" }) { throw 'a Python from the install is still running after setup' }
+          Write-Host "setup over a running Clarie (tray): ok"
+
+          # ...but never over a recording: a Python from the install running backend\live.py -> Setup gives up and changes nothing
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\backend" | Out-Null
+          Set-Content "$env:RUNNER_TEMP\backend\live.py" 'import time; time.sleep(900)'
+          $rec = Start-Process "$dir\python\python.exe" -ArgumentList "`"$env:RUNNER_TEMP\backend\live.py`"" -PassThru -WindowStyle Hidden
+          Start-Sleep 2
+          $s = Start-Process dist-win\Clarie-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', "/LOG=`"$env:RUNNER_TEMP\setup-rec.log`"" -Wait -PassThru
+          if ($s.ExitCode -eq 0) { Get-Content "$env:RUNNER_TEMP\setup-rec.log" -Tail 40; throw 'setup installed over a recording' }
+          if ($rec.HasExited) { throw 'setup ended a recording' }
+          foreach ($f in 'Clarie.exe', 'python\python3.dll', 'app\backend\server.py', 'app\version.json') { if (-not (Test-Path (Join-Path $dir $f))) { throw "a refused install (recording) removed $f" } }
+          Stop-Process -Id $rec.Id -Force; Start-Sleep 1
+          Write-Host "setup refused to install over a recording (exit code $($s.ExitCode))"
+
+          # ...the installer never starts on files it can't replace: python3.dll held open by a process outside the install (as an
+          # antivirus would) -> a silent install gives up without changing anything, and the installed copy still starts
+          $before = Get-Content "$dir\app\version.json" -Raw
+          $hold = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "`$f = [IO.File]::Open('$dir\python\python3.dll', 'Open', 'Read', 'None'); Start-Sleep 600"
+          Start-Sleep 3
+          $s = Start-Process dist-win\Clarie-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', "/LOG=`"$env:RUNNER_TEMP\setup-locked.log`"" -Wait -PassThru
+          Stop-Process -Id $hold.Id -Force
+          if ($s.ExitCode -eq 0) { Get-Content "$env:RUNNER_TEMP\setup-locked.log" -Tail 40; throw 'setup went ahead although python3.dll was in use' }
+          foreach ($f in 'Clarie.exe', 'python\python.exe', 'python\python3.dll', 'app\backend\server.py', 'app\version.json') { if (-not (Test-Path (Join-Path $dir $f))) { throw "a refused install removed $f" } }
+          if ((Get-Content "$dir\app\version.json" -Raw) -ne $before) { throw 'a refused install changed version.json' }
+          & "$dir\python\python.exe" -c "import numpy, av; print('installed copy intact after a refused install')"
+          if ($LASTEXITCODE -ne 0) { throw 'the installed Python no longer runs after a refused install' }
+          Write-Host "setup refused to touch files in use (exit code $($s.ExitCode))"
+
+          # ...the installer ends a leftover Python by itself (a manual install over a running leftover)
+          $left = Start-Process "$dir\python\python.exe" -ArgumentList '-c', '"import time; time.sleep(900)"' -PassThru -WindowStyle Hidden
+          Start-Sleep 2
+          $s = Start-Process dist-win\Clarie-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOLAUNCH', "/LOG=`"$env:RUNNER_TEMP\setup-left.log`"" -Wait -PassThru
+          if ($s.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup-left.log" -Tail 60; throw "setup over a leftover Python failed ($($s.ExitCode))" }
+          if (-not $left.HasExited) { throw 'setup left the leftover Python running' }
+          Write-Host "setup ended a leftover Python and installed"
+
+          # ...the in-app full update (backend/updater.py: the update script, then the installer) over this install, while a
+          # leftover Python from it still has python3.dll open: what made a user's update fail with "DeleteFile failed; code 5"
+          $left = Start-Process "$dir\python\python.exe" -ArgumentList '-c', '"import time; time.sleep(900)"' -PassThru -WindowStyle Hidden
+          $fake = Start-Process powershell -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 10' -PassThru -WindowStyle Hidden    # stands in for Clarie.exe quitting
+          $setup = Join-Path $env:RUNNER_TEMP 'Clarie-Setup-update.exe'; Copy-Item dist-win\Clarie-Setup.exe $setup
+          $result = "$env:LOCALAPPDATA\Clarie\updates\last_update.json"
+          Remove-Item $result -ErrorAction SilentlyContinue
+          Set-Content -Encoding utf8NoBOM "$env:RUNNER_TEMP\upd.py" @"
+          import sys
+          sys.path.insert(0, sys.argv[1] + r'\app\backend')
+          import updater
+          updater._launch_windows(int(sys.argv[2]), sys.argv[3], sys.argv[1] + r'\Clarie.exe', sys.argv[4], 999999, '/NOLAUNCH')
+          print('update script started')
+          "@
+          & "$dir\python\python.exe" -X utf8 "$env:RUNNER_TEMP\upd.py" $dir $fake.Id $setup (Join-Path $env:RUNNER_TEMP 'no-patch')
+          if ($LASTEXITCODE -ne 0) { throw "the update script did not start ($LASTEXITCODE)" }
+          $deadline = (Get-Date).AddSeconds(420); $r = $null
+          while ($true) {
+            if (Test-Path $result) { $r = Get-Content $result -Raw | ConvertFrom-Json; if ($r.state -ne 'applying') { break } }
+            if ((Get-Date) -gt $deadline) { Get-Content "$env:LOCALAPPDATA\Clarie\updates\update.log" -ErrorAction SilentlyContinue; throw "the update did not finish: $($r | ConvertTo-Json -Compress)" }
+            Start-Sleep 2
+          }
+          Get-Content "$env:LOCALAPPDATA\Clarie\updates\update.log" -ErrorAction SilentlyContinue
+          if ($r.state -ne 'done') { Get-Content "$env:LOCALAPPDATA\Clarie\updates\setup.log" -Tail 60 -ErrorAction SilentlyContinue; throw "the update failed: $($r | ConvertTo-Json -Compress)" }
+          if (-not $left.HasExited) { throw 'the leftover Python is still running' }
+          foreach ($f in 'Clarie.exe', 'python\python3.dll', 'app\backend\server.py', 'app\version.json') { if (-not (Test-Path (Join-Path $dir $f))) { throw "missing after the update: $f" } }
+          if (Test-Path $setup) { throw 'the installer was not removed after a successful update' }
+          Write-Host "in-app update over a leftover Python: ok"
+
+          $u = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "uninstall failed ($($u.ExitCode))" }
+          $deadline = (Get-Date).AddSeconds(30)      # the uninstaller finishes from a temp copy of itself
+          while (Test-Path "$dir\Clarie.exe") { if ((Get-Date) -gt $deadline) { throw 'uninstall left Clarie.exe' }; Start-Sleep 1 }
+          Write-Host "uninstalled"
+
+      # A build of main goes to the R2 bucket the release is published from, under ci/windows/<build>/ (not served by the site;
+      # deleted after 7 days by a lifecycle rule on the bucket). ./publish.sh windows takes it from there and publishes it. The
+      # manifest goes last: it marks the build as complete. Needs the CLOUDFLARE_R2_TOKEN secret (an API token that can edit the
+      # clarie-downloads bucket) and CLOUDFLARE_ACCOUNT_ID (the account that holds it); without it the build is kept as a GitHub artifact as before.
+      - name: Stage the build on R2
+        id: r2
+        if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_R2_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if (-not $env:CLOUDFLARE_API_TOKEN -or -not $env:CLOUDFLARE_ACCOUNT_ID) { Write-Host '::warning::No CLOUDFLARE_R2_TOKEN / CLOUDFLARE_ACCOUNT_ID secret: the build is kept as a GitHub artifact instead'; exit 0 }
+          $U = (Resolve-Path dist-win\updates).Path
+          $n = (Get-Content "$U\latest-windows.json" -Raw | ConvertFrom-Json).build
+          foreach ($f in "Clarie-win-patch-$n.zip", "Clarie-Setup-$n.exe", 'latest-windows.json') {
+            $ok = $false
+            for ($i = 1; $i -le 4 -and -not $ok; $i++) {
+              npx --yes wrangler@4.20.0 r2 object put "clarie-downloads/ci/windows/$n/$f" --file "$U\$f" --remote
+              $ok = $LASTEXITCODE -eq 0
+              if (-not $ok) { Write-Host "upload of $f failed (try $i of 4)"; Start-Sleep (5 * $i) }
+            }
+            if (-not $ok) { throw "upload of $f to R2 failed" }
+          }
+          "staged=true" >> $env:GITHUB_OUTPUT
+          Write-Host "staged Windows build $n on R2: ci/windows/$n/ (publish it with ./publish.sh windows)"
+
+      # pull requests, failed builds and builds that couldn't go to R2: as a GitHub artifact, kept briefly (each is ~280 MB, and
+      # old ones once filled the storage quota so no new build could be kept). On a pull request the artifact is only a convenience:
+      # a full quota must not turn a build that passed red. Elsewhere it is the only copy of the build, so a failure still counts.
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.r2.outputs.staged != 'true'
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        with:
+          name: clarie-windows-${{ github.run_number }}
+          if-no-files-found: warn
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 3 }}
+          path: |
+            dist-win/Clarie-Setup.exe
+            dist-win/updates/
+            dist-win/packages.txt

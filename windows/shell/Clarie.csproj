@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Clarie.exe, the Windows app shell (the counterpart of app/main.swift). .NET Framework 4.8 ships with Windows 10/11,
+       so there is no runtime to bundle; the reference-assemblies package lets it compile anywhere (CI, or a Mac). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <LangVersion>latest</LangVersion>
+    <!-- the bundled Python is x64; Arm64 Windows 11 runs both under emulation -->
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>Clarie</AssemblyName>
+    <RootNamespace>Clarie</RootNamespace>
+    <ApplicationIcon>Clarie.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>Clarie</Product>
+    <AssemblyTitle>Clarie</AssemblyTitle>
+    <Company>Clarie</Company>
+    <Version>1.0.0</Version>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Deterministic>true</Deterministic>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Web.Extensions" />  <!-- JavaScriptSerializer: JSON without a NuGet dependency -->
+    <EmbeddedResource Include="Clarie.ico" LogicalName="Clarie.ico" />
+  </ItemGroup>
+</Project>
