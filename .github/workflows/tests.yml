@@ -24,7 +24,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # uv 0.14 dropped --native-tls, which build.sh and package.sh pass: keep the 0.13 line until they change
       - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.7"
 
       # the packages build.sh puts in the Mac venv (mlx-whisper only runs on Apple silicon), plus pytest
       - name: Python 3.12 and the backend's packages
@@ -42,7 +45,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # uv 0.14 dropped --native-tls, which build.sh and package.sh pass: keep the 0.13 line until they change
       - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.7"
 
       - name: Toolchain
         run: |
