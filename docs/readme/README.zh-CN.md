@@ -21,7 +21,7 @@
 <h3 align="center"><a href="https://clarie.card0.app/download"><ins>下载 Mac 版</ins></a> &nbsp;·&nbsp; <a href="https://clarie.card0.app/download/windows"><ins>下载 Windows 版</ins></a> &nbsp;·&nbsp; <a href="#从源码构建"><ins>从源码构建 →</ins></a></h3>
 
 <p align="center">
-  <img src="../assets/readme/live.webp" alt="Clarie 正在录制每周产品同步会:最新一句大字显示在上方,下面是之前的英文、日文句子及译文,以及用户自己的笔记" width="960" />
+  <img src="../assets/readme/hero.webp" alt="Clarie 回放录制的视频并显示双语字幕:上方是日文原句,下方是英文译文" width="960" />
 </p>
 
 ## 功能

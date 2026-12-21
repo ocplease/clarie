@@ -287,6 +287,7 @@ tr.tdnew td{border-bottom:0}tr.done td .tdc{text-decoration:inherit}
 .dtitle{font:400 var(--fs-title)/1.2 var(--serif);letter-spacing:var(--tr-title);margin:0;overflow-wrap:anywhere}
 /* meeting header: serif title + one row of quiet label chips (date · people · folder · status) */
 .dhead{margin:6px 0 22px}.metas{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.mchip.on{color:var(--acc);border-color:color-mix(in srgb,var(--acc) 45%,var(--line))}
 .mchip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:.5px solid var(--line);border-radius:16px;background:none;color:var(--mut);font-size:var(--fs-label);font-weight:500;line-height:1}
 button.mchip:hover{border-color:var(--line);background:color-mix(in srgb,var(--chip) 65%,transparent);color:var(--ink)}
 .mchip .i{width:16px;height:16px}.mchip .dim{color:var(--mut2);font-weight:400}.mchip .chev{width:12px;height:12px;margin-left:-2px;transition:transform .15s}.mchip.open .chev{transform:rotate(180deg)}
@@ -594,6 +595,7 @@ label{display:block;margin:8px 0 3px;color:var(--mut);font-size:var(--fs-micro)}
  <nav class="nav">
   <div class="nv" id="navHome" onclick="go('home')"><svg class="i" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span data-i18n="home"></span></div>
   <div class="nv" id="navConnect" onclick="go('connect')"><svg class="i" viewBox="0 0 24 24"><circle cx="7.5" cy="7.5" r="3.3"/><circle cx="16.5" cy="7.5" r="3.3"/><circle cx="7.5" cy="16.5" r="3.3"/><circle cx="16.5" cy="16.5" r="3.3"/></svg><span data-i18n="connect"></span></div>
+  <div class="nv" id="navShared" onclick="api('/api/open_url',{url:shareSite()+'/m/'})" title="clarie.card0.app/m"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.7-3.6 3.4-5.5 6.5-5.5s5.8 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .7 3.2 2.5 3.5 5.2"/></svg><span data-i18n="sharedWithMe"></span></div>
   <div class="nv" id="navMeet" onclick="toggleMeet()"><svg class="i chev" id="meetChev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg><span data-i18n="meetings"></span><span class="sp"></span><span class="cnt" id="meetCnt"></span></div>
   <div class="sub" id="list"></div>
  </nav>
@@ -790,6 +792,10 @@ ja:{home:'ホーム',expBtn:'書き出す',expSub:'二言語字幕を映像に�
  profileErr:'クレジット情報を取得できません(クラウド未設定)',insufficient:'クレジットが不足しています。プランをアップグレードしてください',upgradeNow:'今すぐアップグレード',redeem:'引き換えコード',redeemSub:'コードを入力して Pro / Max メンバーシップを受け取る',redeemPh:'XXXX-XXXX-XXXX-XXXX',redeemBtn:'引き換える',redeeming:'引き換え中…',redeemOk:'引き換え完了:Clarie {0}({1} まで)',memberUntil:'{0} まで有効',memberRedeemed:'引き換えメンバーシップ',rdErr_INVALID_CODE:'コードが無効です',rdErr_CODE_EXPIRED:'コードの有効期限が切れています',rdErr_CODE_USED_UP:'このコードは使用済みです',rdErr_ALREADY_REDEEMED:'このコードは引き換え済みです',rdErr_TOO_MANY_ATTEMPTS:'試行回数が多すぎます。1時間後にお試しください',signInToRedeem:'ログインして引き換え',
  stdModel:'標準モデル',advModel:'高性能モデル'}};
 for(const l in I18N2)Object.assign(I18N[l],I18N2[l]);
+// Share meeting (web/share-dialog.js draws the dialog itself, in English or Chinese)
+Object.assign(I18N.zh,{shareBtn:'共享',sharedN:'已共享 · {0} 人',sharedNone:'已共享',shareSignIn:'登录后才能共享会议。',shareConflict:'别人同时改了同样的几行纪要：共享的版本是对方的，你的文字另存在会议文件夹（notes.{0}.mine.md）。',shareVideoFail:'录像上传失败（{0}），可在共享设置里关掉再打开「录像」重试。',shareVideo:'正在上传录像… {0}%',sharedWithMe:'与我共享'});
+Object.assign(I18N.en,{shareBtn:'Share',sharedN:'Shared · {0}',sharedNone:'Shared',shareSignIn:'Sign in to share meetings.',shareConflict:'Someone changed the same lines of the notes at the same time. The shared version is theirs; yours is saved in the meeting folder (notes.{0}.mine.md).',shareVideoFail:'Couldn’t upload the recording ({0}). Turn Recording off and on again in Share to retry.',shareVideo:'Uploading the recording… {0}%',sharedWithMe:'Shared with me'});
+Object.assign(I18N.ja,{shareBtn:'共有',sharedN:'共有中 · {0} 人',sharedNone:'共有中',shareSignIn:'会議を共有するにはログインしてください。',shareConflict:'同じ行のメモが同時に変更されました。共有版は相手のもので、あなたの文章は会議フォルダ(notes.{0}.mine.md)に保存されています。',shareVideoFail:'録画をアップロードできませんでした({0})。共有設定で「録画」をオフにしてからオンにすると再試行します。',shareVideo:'録画をアップロード中… {0}%',sharedWithMe:'共有された会議'});
 // Windows (the app shell marks <html class="platform-win">): the same words for a PC
 const IS_WIN=document.documentElement.classList.contains('platform-win')||/Windows/.test(navigator.userAgent);
 function winWords(){if(!IS_WIN)return;const R=[['Mac 上的 Claude 应用','桌面版 Claude 应用'],['Claude app for Mac','Claude desktop app'],['Mac 用 Claude アプリ','デスクトップ版 Claude アプリ'],
@@ -1036,6 +1042,7 @@ function detailHead(m,title){if(m.kind==='note')return noteHead(m,title);const d
  if(live)c+=m.id===st.live_sid?'':`<span class="mchip rec"><span class="rdot"></span>${STT(m.status)}</span>`;
  if(!live||m.status==='paused'){if(m.sample)c+=`<button class="mchip del" onclick="removeSample()">${ICON.trash}${t('sampleRemove')}</button>`;
   else if(!run)c+=`<button class="mchip del" title="${t('delete')}" onclick="delMeeting('${m.id}')">${ICON.trash}${t('delete')}</button>`}
+ if(!live&&!run&&m.status==='done')c=shareChip(m)+c;
  return `<div class="dhead"><h1 class="dtitle">${esc(title)}${stag(m)}</h1><div class="metas">${c}</div>${live||run?'':fuErr(m)}</div>`}
 // Follow up: the main part follows the meeting up in its original language; the arrow (and, once done, the whole button) opens
 // the language menu: the original first, then translations. A language that's ready switches to it; another one is made on request.
@@ -1107,7 +1114,7 @@ function livePanel(){const cs=(st.live_cues||[]).slice(-40).reverse(),on=st.live
  ${liveOpen&&rest.length?`<div class="lvlist">${rest.map(c=>`<div class="lvrow ${hasZ(c)?'':'solo'}"><span class="ts">${mm(c.t0)}</span><div class="tx"><div class="o">${esc(c.orig)}</div>${hasZ(c)?`<div class="z">${esc(c.zh||'…')}</div>`:''}</div></div>`).join('')}</div>`:''}`}
 function renderMain(){renderDock();renderTop();if(view==='home')return renderHome();if(view==='connect')return renderConnect();if(view==='billing')return renderBilling();if(view==='settings')return renderSettings();const m=st.sessions.find(s=>s.id===sel);if(!m){view='home';return renderHome()}
  const d=detail&&detail.meta.id===m.id?detail:null,note=m.kind==='note';
- const title=m.sample?t('sampleTitle'):note?(m.title||''):((d&&m.status==='done'&&minutesFor(d).title)||m.title||m.window_title||m.id);
+ const title=m.sample?t('sampleTitle'):note?(m.title||''):((m.title_set&&m.title)||(d&&m.status==='done'&&minutesFor(d).title)||m.title||m.window_title||m.id);   // title_set: renamed (on the web, for a shared meeting)
  const y=$('main').scrollTop;
  let h=detailHead(m,title);
  if(m.sample)h+=`<div class="card sample"><h2>${t('sampleHead')}</h2><p>${t('sampleBody')}</p><ul>${t('sampleTour').map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
@@ -1177,6 +1184,7 @@ function noteHead(m,title){const d=detail&&detail.meta.id===m.id?detail:null,k=d
   :`<span class="mchip">${SICON.people}${t('youChip')}</span>`;
  c+=`<button class="mchip" title="${t('openFolder')}" onclick="openF('${m.id}','folder')">${ICON.fold}${t('folderChip')}</button>`;
  c+=`<span class="nsaved" id="nSaved"></span><button class="mchip del" title="${t('delete')}" onclick="delMeeting('${m.id}')">${ICON.trash}${t('delete')}</button>`;
+ if(!m.sample)c=shareChip(m)+c;
  return `<div class="dhead"><input class="ntitle" id="noteTitle" data-sid="${m.id}" maxlength="200" placeholder="${esc(t('nNew'))}" value="${esc(title)}" oninput="titleInput(this)"><div class="metas">${c}</div>${d&&d.notes_error?`<div class="mut err" style="margin-top:8px">${esc(d.notes_error.includes('INSUFFICIENT')?t('insufficient'):errT(d.notes_error))}</div>`:''}</div>`}
 function noteInput(el,e){const key=el.dataset.key,sid=el.dataset.sid;if(e&&e.isComposing)return;   // an input method is still composing: wait for its text
  if(!el.textContent.trim()&&!el.querySelector('li'))el.innerHTML='';
@@ -1548,6 +1556,8 @@ es.onmessage=e=>{const ev=JSON.parse(e.data);const k=ev.ev;
  if(k==='live_asr_stopped'){ASR_STOP[ev.session]=ev.code;ASR_WHY[ev.session]=ev.why||'';if(AUTH.user)loadProfile();if(sel===ev.session||view==='home')renderMain();return}
  if(k==='todo_sync'){if(ev.error)SYNC_ERR[ev.session]=ev.error;refresh(true);return}   // a meeting updated earlier to-dos (todo_sync.py)
  if(k==='update'){onUpdate(ev.update);return}
+ if(k==='share_conflict'){shareNote(t('shareConflict',ev.lang));return}
+ if(k==='share_video'){shareNote(ev.error?t('shareVideoFail',ev.error):ev.done?'':t('shareVideo',ev.pct),ev.session+'v');return}
  if(k==='auth_changed'){return}
  if(k==='export'){const sid=ev.session;
   if(ev.pct>=1){delete exportSt[sid];if(detail&&detail.meta.id===sid)loadDetail(sid).then(()=>openF(sid,'export'))}
@@ -1811,6 +1821,27 @@ const todayKey=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMo
 function dayLabel(k){const t=todayKey(),y=new Date();y.setDate(y.getDate()-1);const yk=y.getFullYear()+'-'+String(y.getMonth()+1).padStart(2,'0')+'-'+String(y.getDate()).padStart(2,'0');
  if(k===t)return t_('today');if(k===yk)return t_('yesterday');return pdate(k+'T12:00:00').toLocaleDateString(LOC[UL],{weekday:'short',month:'long',day:'numeric'})}
 const t_=(...a)=>t(...a);
+// Share meeting: people open it at clarie.card0.app/m/<id>; backend/share.py keeps it in step with its cloud copy.
+const SHARE_ICON='<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.7-3.6 3.4-5.5 6.5-5.5s5.8 1.9 6.5 5.5"/><path d="M17 8v6M14 11h6"/></svg>';
+function shareChip(m){const s=m.share&&m.share.id?m.share:null;
+ return `<button class="mchip${s?' on':''}" onclick="openShare('${m.id}')">${SHARE_ICON}${esc(s?(s.people?t('sharedN',s.people):t('sharedNone')):t('shareBtn'))}</button>`}
+function shareSite(){try{return new URL(st.cloud.site_url||st.cloud.download_url).origin}catch(e){return 'https://clarie.card0.app'}}
+async function openShare(id){
+ if(!AUTH.user){shareNote(t('shareSignIn'));openAuth('in');return}
+ const r=await api('/api/share',{session:id,action:'get'});
+ if(r.error){shareNote(errT(r.error)||r.error);return}
+ const m=st.sessions.find(s=>s.id===id)||{},title=(m.title_set&&m.title)||(detail&&detail.meta.id===id&&mtitleOf(detail))||m.title||'';
+ const meeting=r.shared?r.meeting:{id:null,title,link_access:'restricted',include:{notes:true,todos:true,transcript:true,video:false,download:false}};
+ const members=r.shared?r.members:[{share_id:'me',email:r.me.email||AUTH.user.email,user_id:r.me.user_id,name:r.me.name,role:'owner',status:'active'}];
+ ClarieShare.open({meeting,members,role:r.shared?r.role:'owner',me:r.me.user_id,site:shareSite(),lang:UL==='zh'?'zh':'en',
+  api:async(action,body)=>{const x=await api('/api/share',{...body,session:id,action});if(x.error)throw Object.assign(new Error(x.error),{code:x.error,latest:x.latest});return x},
+  onChange:()=>refresh(true)})}
+function mtitleOf(d){try{return (minutesFor(d)||{}).title||d.meta.title}catch(e){return d.meta.title}}
+let shareNoteT={};
+function shareNote(msg,key='share'){let el=document.getElementById('shareNote-'+key);
+ if(!msg){el&&el.remove();return}
+ if(!el){el=document.createElement('div');el.id='shareNote-'+key;el.style.cssText='position:fixed;right:18px;bottom:18px;max-width:380px;background:var(--dark);color:var(--bg);padding:10px 14px;border-radius:12px;font-size:12.5px;line-height:1.45;z-index:900;box-shadow:0 8px 30px rgba(0,0,0,.18)';document.body.appendChild(el)}
+ el.textContent=msg;clearTimeout(shareNoteT[key]);shareNoteT[key]=setTimeout(()=>el.remove(),key.endsWith('v')&&!/%$/.test(msg)?9000:7000)}
 function go(v){if(noteTimer)saveNote($('noteTx').dataset.key);view=v;localStorage.setItem('view',v);if(v!=='meeting'){sel=null;detail=null}render();if(v==='home'){loadTodos();loadCal()}if(v==='billing')loadProfile();if(v==='connect')loadAgents();if(v==='settings'){loadSettings();loadCal()}$('main').scrollTop=0}
 function toggleMeet(){meetOpen=!meetOpen;localStorage.setItem('meetOpen',meetOpen?'1':'0');renderList()}
 function toggleSide(){document.body.classList.toggle('noside')}
@@ -2269,4 +2300,5 @@ applyI18n();setInterval(()=>{if(st.live_sid)renderHeader()},5000);
 refresh().then(()=>{checkLLM();loadCal();setInterval(()=>{if(view==='home'&&CAL&&CAL.status==='granted')renderMain()},60000);
  if(!localStorage.getItem('onboarded')){const s=localStorage.getItem('onbStep');setTimeout(()=>s&&s!=='perms'?onbGo(s):openOnboarding(),300)}
  else if(location.hash==="#pick")openPicker()});
-</script></body></html>
+</script><script src="/static/share-dialog.js"></script>
+</body></html>

@@ -21,7 +21,7 @@
 <h3 align="center"><a href="https://clarie.card0.app/download"><ins>Mac 版をダウンロード</ins></a> &nbsp;·&nbsp; <a href="https://clarie.card0.app/download/windows"><ins>Windows 版をダウンロード</ins></a> &nbsp;·&nbsp; <a href="#ソースからビルド"><ins>ソースからビルド →</ins></a></h3>
 
 <p align="center">
-  <img src="../assets/readme/live.webp" alt="週次プロダクト定例を録画中の Clarie:最新の行が上に大きく、その下に英語と日本語の過去の行と訳文、自分のメモ" width="960" />
+  <img src="../assets/readme/hero.webp" alt="Clarie で録画した動画を二か国語字幕付きで再生:上に日本語の原文、下に英語の訳文" width="960" />
 </p>
 
 ## 機能
