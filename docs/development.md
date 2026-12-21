@@ -155,6 +155,8 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 - **完整更新**:改了 Swift 外壳/辅助程序、`build.sh` 里的 Info.plist 或 Python 依赖时(由 `version.json` 里的 `shell` 指纹判断),下载新的 `Clarie.app`(zip)并校验,点「重启」后替换原应用并重新打开;ad-hoc 签名下 macOS 可能要求重新授权屏幕录制。不在可写位置运行(例如直接从 dmg 打开)时改为打开下载页。
 - 版本号 = `config/build-offset` + 提交数(`git rev-list --count HEAD`,可用 `BUILD=` 覆盖;开源时历史从 1 重新开始,offset 200 让版本号接着之前的 193 往上走),每次发布必须递增;发布前先提交代码。`NOTES="…"` 设置更新说明。
 - `publish.sh` 的保护:`dist/` 的版本号必须等于当前提交的版本号(否则请重新运行 `./package.sh`);不发布比线上 `latest*.json` 更旧的版本(`FORCE=1` 允许回滚);每个文件上传失败时重试 4 次,仍失败就停止且不上传 `latest*.json`,再运行一次即可补完。
+- **测试版渠道**:设置 → 数据 → 更新渠道 选「测试版」(存在 `settings.json` 的 `update_channel`)后,除了 `latest.json` 还读 `latest-beta.json`(Windows:`latest-windows-beta.json`),取版本号更大的那个,所以测试版用户不会落后于正式版,还没有测试版时也不报错。`CHANNEL=beta ./publish.sh`(`mac` / `windows` 同样可用)只上传更新文件和 `latest*-beta.json`,不动站点下载的 `Clarie.dmg` / `Clarie-Setup.exe` 和正式版清单;测试版的版本号必须比线上正式版新(`FORCE=1` 跳过)。转正:同一版本再运行一次不带 `CHANNEL` 的 `./publish.sh`(同一个 `dist/`,或 R2 上保留 7 天的 CI 构建)。切回正式版不会降级,停留在当前测试版直到正式版超过它。下载或安装更新期间不能切换渠道。GitHub Actions 的 `publish-windows` 有 `channel` 选项。
+- **最低系统版本**:清单里的 `min_os`(Mac 取 `package.sh` 的 `MIN_MACOS`,Windows 取 `installer.iss` 的 `MinVersion` 即 `10.0`)。系统版本更低的电脑不提示这个版本(`updater.py` 的 `os_ok`),设置里的版本一行写明需要的系统版本;读不出系统版本时不拦。加入 `min_os` 之前的版本不认这个字段,所以正式版的 `min_os` 比线上高时 `publish.sh` 拒绝发布,确认旧版本已基本不再检查更新后用 `RAISE_MIN_OS=1` 发布(测试版不检查:能选测试版的版本都认 `min_os`)。
 - **公司网络**:后端(Python)自己读不到 `latest*.json` 时(代理用 PAC 脚本配置、代理要 Windows 域账号认证(HTTP 407)、Zscaler 只放行浏览器),界面改用内置浏览器(WebView2 / WKWebView,和浏览器一样走系统代理和认证)去读,交给后端(`/api/update` 的 `manifest`);下载被挡住时也由界面下载文件交给后端(`/api/update/file`)。后端只接受清单所在目录下的文件,并逐个核对 sha256。为此站点对 `/updates/*` 返回 `Access-Control-Allow-Origin: *`。
 - 录制或处理会议时不会安装更新。开发构建(仓库里的 Clarie.app)不检查更新。
 

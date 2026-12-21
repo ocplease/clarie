@@ -16,6 +16,12 @@ on:
         description: "Release notes (empty: the Mac release notes of the same build)"
         required: false
         type: string
+      channel:
+        description: "stable: everyone (and the site's download); beta: only copies set to Update channel → Beta"
+        required: false
+        type: choice
+        options: [stable, beta]
+        default: stable
 
 permissions:
   contents: read
@@ -32,6 +38,7 @@ jobs:
     env:
       BUILD: ${{ inputs.build }}
       NOTES: ${{ inputs.notes }}
+      CHANNEL: ${{ inputs.channel || 'stable' }}
     steps:
       - name: Check the build number
         run: |
@@ -58,10 +65,11 @@ jobs:
 
       - name: Check the site serves it
         run: |
+          M=latest-windows.json; [ "$CHANNEL" = beta ] && M=latest-windows-beta.json
           for i in 1 2 3 4 5 6; do
-            live=$(curl -fsS -m 30 "https://clarie.card0.app/updates/latest-windows.json?t=$(date +%s)" \
+            live=$(curl -fsS -m 30 "https://clarie.card0.app/updates/$M?t=$(date +%s)" \
               | python3 -c 'import json, sys; print(int(json.load(sys.stdin)["build"]))') || live=
-            if [ "$live" = "$BUILD" ]; then echo "latest-windows.json is build $live"; exit 0; fi
-            echo "latest-windows.json is build ${live:-?}, not $BUILD (try $i of 6)"; sleep 10
+            if [ "$live" = "$BUILD" ]; then echo "$M is build $live"; exit 0; fi
+            echo "$M is build ${live:-?}, not $BUILD (try $i of 6)"; sleep 10
           done
-          echo "::error::https://clarie.card0.app/updates/latest-windows.json does not show build $BUILD"; exit 1
+          echo "::error::https://clarie.card0.app/updates/$M does not show build $BUILD"; exit 1

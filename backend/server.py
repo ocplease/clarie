@@ -822,6 +822,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 if a == "manifest":       # the manifest as the dashboard read it, when the backend's own check can't get through
                     try: return self.send_json(updater.from_browser(b.get("manifest")))
                     except RuntimeError as e: return self.send_json({"error": str(e)}, 400)
+                if a == "channel":        # Settings → Update channel: stable or beta, then check again
+                    try: return self.send_json(updater.set_channel(b.get("channel")))
+                    except RuntimeError as e: return self.send_json({"error": str(e)}, 409)
                 return self.send_json({"error": "bad request"}, 400)
             if p == "/api/perms":         # onboarding: request a permission or open its System Settings pane
                 if b.get("action") not in ("request", "open") or b.get("kind") not in ("mic", "screen", "speech"): return self.send_json({"error": "bad request"}, 400)

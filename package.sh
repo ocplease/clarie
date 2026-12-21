@@ -10,7 +10,8 @@
 # user's build, they get the small hot patch (backend/web/config); otherwise the whole new app.
 #   dist/updates/Clarie-<build>.zip        the whole app (ditto zip)
 #   dist/updates/Clarie-patch-<build>.zip  backend/ web/ config/ version.json
-#   dist/updates/latest.json               manifest the app polls (upload it last). NOTES="…" sets the release notes.
+#   dist/updates/latest.json               manifest the app polls (upload it last). NOTES="…" sets the release notes. Its min_os
+#                                          ($MIN_MACOS) keeps the update from Macs on an older macOS (updater.py: os_ok).
 #
 # The app carries its own Python (the standalone build the .venv was made from) plus the .venv's package versions,
 # minus PyTorch & friends: mlx-whisper only needs torch to convert models, never to transcribe.
@@ -137,15 +138,16 @@ if [ -z "$NOTES" ]; then
   NOTES=$(git log -1 --format=%s 2>/dev/null)
   case "$NOTES" in "Merge pull request "*|"Merge branch "*) NOTES=$(git log -1 --format=%b 2>/dev/null | sed -n '/./{p;q;}');; esac
 fi
-"$R/python/bin/python3" - "$U" "$BUILD" "$SHELL_ID" "$UPDATE_BASE" "$NOTES" <<'PY'
+"$R/python/bin/python3" - "$U" "$BUILD" "$SHELL_ID" "$UPDATE_BASE" "$NOTES" "$MIN_MACOS" <<'PY'
 import sys, json, hashlib, os
-u, build, shell, base, notes = sys.argv[1:]
+u, build, shell, base, notes, min_os = sys.argv[1:]
 def item(name):
     p = os.path.join(u, name); h = hashlib.sha256()
     with open(p, "rb") as f:
         for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
     return {"url": f"{base}/{name}", "sha256": h.hexdigest(), "size": os.path.getsize(p)}
-m = {"build": int(build), "version": "1.0", "shell": shell, "notes": {"en": notes, "zh": notes, "ja": notes} if notes else {},
+m = {"build": int(build), "version": "1.0", "shell": shell, "min_os": min_os,
+     "notes": {"en": notes, "zh": notes, "ja": notes} if notes else {},
      "patch": item(f"Clarie-patch-{build}.zip"), "full": item(f"Clarie-{build}.zip")}
 json.dump(m, open(os.path.join(u, "latest.json"), "w"), indent=2, ensure_ascii=False)
 PY

@@ -214,6 +214,7 @@ function Item($name) {
 $notes = if ($env:NOTES) { $env:NOTES } else { (git log -1 --format=%s 2>$null) }
 $manifest = [ordered]@{
     build = [int]$Build; version = '1.0'; shell = $ShellHash; platform = 'windows'
+    min_os = '10.0'      # windows/installer.iss MinVersion; the app skips an update its Windows is too old for (updater.py: os_ok)
     notes = if ($notes) { [ordered]@{ en = $notes; zh = $notes; ja = $notes } } else { @{} }
     patch = Item "Clarie-win-patch-$Build.zip"
     full = Item "Clarie-Setup-$Build.exe"

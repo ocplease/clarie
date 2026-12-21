@@ -18,6 +18,12 @@
 #   NOTES="…"     release notes for Windows. Default: the Mac release notes of the same build (dist/ or the live latest.json).
 #   FORCE=1       publish a build older than the live one (a rollback: new downloads get it, installed copies on a newer build
 #                 stay there), or go on when the live manifest can't be read.
+#   CHANNEL=beta  publish to the beta channel only: the update files and updates/latest-beta.json (latest-windows-beta.json),
+#                 which only copies set to Settings → Update channel → Beta read. The download on the site (Clarie.dmg,
+#                 Clarie-Setup.exe) and the stable manifests stay as they are. To promote a beta to everyone, publish the same
+#                 build again without CHANNEL (same dist/, or the CI build of that commit, which R2 keeps 7 days).
+#   RAISE_MIN_OS=1  publish a stable build whose min_os (the oldest macOS / Windows it runs on) is higher than the live one's.
+#                 Copies from before min_os existed ignore it and would install a build that won't open on their system.
 #
 # Needs wrangler logged in (npx wrangler login, or CLOUDFLARE_API_TOKEN) and CLOUDFLARE_ACCOUNT_ID set to the account that
 # holds the bucket (the site and its config live in the private clarie-cloud repository). Each manifest
@@ -27,6 +33,8 @@ set -e
 cd "$(dirname "$0")"
 BASE=${UPDATE_BASE:-https://clarie.card0.app/updates}
 BUCKET=${R2_BUCKET:-clarie-downloads}
+CHANNEL=${CHANNEL:-stable}
+case "$CHANNEL" in stable|beta) ;; *) echo "CHANNEL must be stable or beta (got: $CHANNEL)"; exit 2 ;; esac
 [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || echo "! CLOUDFLARE_ACCOUNT_ID is not set: wrangler will ask which account (or fail in CI)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
@@ -39,6 +47,9 @@ put() {
   echo "Upload of $1 failed 5 times. Its manifest was not uploaded, so the app doesn't see this release yet: run ./publish.sh again."
   exit 1
 }
+
+# mname <stable manifest name>: the manifest of $CHANNEL (latest.json → latest-beta.json on the beta channel)
+mname() { if [ "$CHANNEL" = beta ]; then echo "${1%.json}-beta.json"; else echo "$1"; fi; }
 
 build_of() { python3 -c 'import json, sys; print(int(json.load(open(sys.argv[1], encoding="utf-8-sig"))["build"]))' "$1"; }
 
@@ -93,6 +104,33 @@ not_older() {
   fi
 }
 
+# channel_ok <stable manifest name> <manifest file>: on the beta channel, the build must be newer than the live stable one (beta
+# copies take whichever is newer, so an older beta reaches no one). On stable: min_os may not go up unless RAISE_MIN_OS=1
+# (builds from before min_os existed ignore it). $2's min_os is checked against the live manifest's, or the floor the builds
+# had before min_os was written down (macOS 15.0, Windows 10.0).
+channel_ok() {
+  local live=0 floor=15.0
+  [ "$1" = latest-windows.json ] && floor=10.0
+  if [ "$CHANNEL" = beta ]; then
+    fetch_live $1 && live=$(build_of "$T/$1")
+    [ $(build_of $2) -gt $live ] || [ "$FORCE" = 1 ] || {
+      echo "Build $(build_of $2) isn't newer than the live stable build $live: beta copies would stay on stable (FORCE=1 goes on)."; exit 1; }
+    return 0
+  fi
+  fetch_live $1 || true
+  python3 - "$2" "$T/$1" $floor <<'PY' || [ "$RAISE_MIN_OS" = 1 ] || exit 1
+import json, re, sys
+f, live, floor = sys.argv[1:]
+v = lambda s: tuple(int(x) for x in re.findall(r"\d+", str(s or "")))
+new = json.load(open(f, encoding="utf-8-sig")).get("min_os") or floor
+try: old = json.load(open(live, encoding="utf-8-sig")).get("min_os") or floor
+except (OSError, ValueError): old = floor
+if v(new) > v(old):
+    sys.exit(f"This build needs {new}, the live one {old}. Copies from before min_os existed would install it on an older system"
+             f" and it wouldn't open. RAISE_MIN_OS=1 publishes it anyway (the site's request log shows which builds still check).")
+PY
+}
+
 # verify <manifest> <patch name> <full name>: the manifest lists exactly these files (with {build} filled in), under /updates/, and
 # both are here with its size and sha256. Prints the build number.
 verify() {
@@ -114,12 +152,12 @@ PY
 }
 
 # win_notes <manifest> <build>: the Windows release notes are NOTES=…, else the Mac release notes of the same build (dist/ first,
-# then the live latest.json). CI fills in the last commit subject, which is often just a merge title.
+# then the live latest.json, latest-beta.json on the beta channel). CI fills in the last commit subject, which is often just a merge title.
 win_notes() {
   local src=
   if [ -n "$NOTES" ]; then src=env
   elif [ -f dist/updates/latest.json ] && [ "$(build_of dist/updates/latest.json)" = $2 ]; then src=dist/updates/latest.json
-  elif fetch_live latest.json && [ "$(build_of $T/latest.json)" = $2 ]; then src=$T/latest.json
+  elif fetch_live $(mname latest.json) && [ "$(build_of $T/$(mname latest.json))" = $2 ]; then src=$T/$(mname latest.json)
   fi
   [ -n "$src" ] || { echo "No Mac release of build $2 to take the notes from (dist/ or the live latest.json): set NOTES=\"…\"."; exit 1; }
   python3 - "$1" "$src" <<'PY'
@@ -141,13 +179,14 @@ publish_mac() {
   WANT=$(want_build); N=$(build_of $U/latest.json)
   [ "$N" = "$WANT" ] || { echo "dist/ is build $N, but this commit is build $WANT: run ./package.sh again (or BUILD=$N to publish it anyway)."; exit 1; }
   N=$(verify $U/latest.json 'Clarie-patch-{build}.zip' 'Clarie-{build}.zip')
-  not_older latest.json $N
-  echo "· Mac build $N"
+  not_older $(mname latest.json) $N
+  channel_ok latest.json $U/latest.json
+  echo "· Mac build $N ($CHANNEL)"
   put updates/Clarie-patch-$N.zip $U/Clarie-patch-$N.zip application/zip
   put updates/Clarie-$N.zip $U/Clarie-$N.zip application/zip
-  put Clarie.dmg dist/Clarie.dmg application/x-apple-diskimage
-  put updates/latest.json $U/latest.json application/json
-  echo "Published Mac build $N."
+  [ "$CHANNEL" = beta ] || put Clarie.dmg dist/Clarie.dmg application/x-apple-diskimage      # the site's download: stable only
+  put updates/$(mname latest.json) $U/latest.json application/json
+  echo "Published Mac build $N ($CHANNEL)."
 }
 
 publish_windows() {
@@ -175,14 +214,15 @@ publish_windows() {
   N=$(build_of $M)
   [ -n "$WIN_RUN" ] || [ "$N" = "$WANT" ] || { echo "$M is build $N, not build $WANT."; exit 1; }
   N=$(verify $M 'Clarie-win-patch-{build}.zip' 'Clarie-Setup-{build}.exe')
-  not_older latest-windows.json $N
+  not_older $(mname latest-windows.json) $N
+  channel_ok latest-windows.json $M
   win_notes $M $N
-  echo "· Windows build $N"
+  echo "· Windows build $N ($CHANNEL)"
   put updates/Clarie-win-patch-$N.zip $D/updates/Clarie-win-patch-$N.zip application/zip
   put updates/Clarie-Setup-$N.exe $D/updates/Clarie-Setup-$N.exe application/vnd.microsoft.portable-executable
-  put Clarie-Setup.exe $D/Clarie-Setup.exe application/vnd.microsoft.portable-executable
-  put updates/latest-windows.json $M application/json
-  echo "Published Windows build $N."
+  [ "$CHANNEL" = beta ] || put Clarie-Setup.exe $D/Clarie-Setup.exe application/vnd.microsoft.portable-executable
+  put updates/$(mname latest-windows.json) $M application/json
+  echo "Published Windows build $N ($CHANNEL)."
 }
 
 # both_ready: before a release of both, check each is there for this commit (dist/, and dist-win/ or a build CI staged on R2).

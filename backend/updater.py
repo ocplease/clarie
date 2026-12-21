@@ -14,9 +14,18 @@ Windows (windows/package.ps1): the same patch zip, unpacked into %LOCALAPPDATA%/
 (Clarie-Setup-<build>.exe), run silently by a small PowerShell script once the app has quit (the installer reopens Clarie).
 The manifest there is latest-windows.json, next to latest.json.
 
-Manifest (latest.json): {"build": 123, "version": "1.0", "shell": "ab12…", "notes": {"zh": "…", "en": "…"},
+Manifest (latest.json): {"build": 123, "version": "1.0", "shell": "ab12…", "notes": {"zh": "…", "en": "…"}, "min_os": "15.0",
                          "patch": {"url", "sha256", "size"}, "full": {"url", "sha256", "size"}}
 Only packaged builds update themselves (dev checkouts update with git).
+
+min_os: the oldest macOS (or Windows, "10.0.19041"-style) the build runs on. A computer on an older version is not offered the
+build (status() says why: "os_blocked"), so it doesn't install an app that won't open. Builds from before min_os existed ignore
+it, so publish.sh asks for RAISE_MIN_OS=1 before raising it.
+
+Channels: "stable" (default) or "beta" (Settings → Update channel, kept in settings.json as update_channel). A beta copy also
+reads latest-beta.json (latest-windows-beta.json on Windows), published by CHANNEL=beta ./publish.sh, and takes whichever of the
+two manifests has the higher build, so it never falls behind stable. Switching back to stable doesn't go back to an older build:
+the copy stays on its beta build until stable passes it.
 
 On company networks the backend's own requests (urllib) often don't get through where a browser does: the proxy is set by a
 PAC script, wants the Windows sign-in (NTLM / Kerberos, HTTP 407) or a security proxy (Zscaler) only lets browsers by. Then the
@@ -24,7 +33,7 @@ dashboard reads the manifest itself in the app's web view, which goes through al
 from_browser(); and when a download is held back, it downloads the file and hands it to receive() (the site sends CORS headers
 for /updates/*). Either way only files under the manifest's own folder are taken, each checked against its sha256.
 """
-import os, re, json, time, shutil, hashlib, threading, subprocess, tempfile, zipfile, http.client, urllib.error, urllib.request
+import os, re, json, time, shutil, platform, hashlib, threading, subprocess, tempfile, zipfile, http.client, urllib.error, urllib.request
 import core
 
 SUPPORT = core.APP_SUPPORT
@@ -34,6 +43,7 @@ MANIFEST_URL = os.environ.get("MP_UPDATE_URL") or core.CLOUD.get("update_url") o
 if core.IS_WIN and not os.environ.get("MP_UPDATE_URL"): MANIFEST_URL = MANIFEST_URL.replace("latest.json", "latest-windows.json")
 # path of the running app: Clarie.app (set by main.swift) or Clarie.exe (set by windows/shell)
 APP_BUNDLE = os.environ.get("MP_APP_EXE" if core.IS_WIN else "MP_APP_BUNDLE", "")
+CHANNELS = ("stable", "beta")
 CHECK_EVERY = 2 * 3600       # also whenever the window comes forward (the dashboard asks, at most every 15 min)
 UA = {"User-Agent": "Clarie-Updater"}
 
@@ -75,10 +85,58 @@ def enabled():
     return bool(MANIFEST_URL and APP_BUNDLE and current().get("build"))
 
 
+def channel():
+    c = core.settings().get("update_channel")
+    return c if c in CHANNELS else "stable"
+
+
+def beta_url(url=None):
+    """latest.json → latest-beta.json, latest-windows.json → latest-windows-beta.json (same folder, so the same files rules)."""
+    u, _, q = (url or MANIFEST_URL).partition("?")
+    return (u[:-5] + "-beta.json" if u.endswith(".json") else u) + ("?" + q if q else "")
+
+
+def set_channel(c):
+    """Settings → Update channel. Not while an update is on its way (its files belong to the other channel's manifest)."""
+    if c not in CHANNELS: raise RuntimeError("bad channel")
+    if c != channel():
+        if _st["state"] in ("downloading", "installing", "waiting", "ready"): raise RuntimeError("正在更新,完成后再切换更新渠道")
+        core.save_settings(update_channel=c)
+        _st["checked"] = 0.0
+    return check(force=True)
+
+
+def _vt(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:4])
+
+
+_OS = None
+
+
+def os_version():
+    """This computer's OS version, e.g. "15.3.1" (macOS) or "10.0.22631" (Windows); "" if it can't be told."""
+    global _OS
+    if _OS is None:
+        try:
+            v = platform.version() if core.IS_WIN else platform.mac_ver()[0]
+            if not core.IS_WIN and _vt(v)[:2] in ((), (10, 16)):          # a Python built with an old SDK sees 10.16 on macOS 11+
+                v = subprocess.run(["/usr/bin/sw_vers", "-productVersion"], capture_output=True, text=True, timeout=5).stdout.strip()
+        except Exception: v = ""
+        _OS = v if _vt(v) else ""
+    return _OS
+
+
+def os_ok(m):
+    """The build of manifest m runs on this computer (no min_os, or an OS version that can't be told, counts as yes)."""
+    need, have = _vt((m or {}).get("min_os")), _vt(os_version())
+    return not need or not have or have >= need
+
+
 def kind(m=None):
     """"patch", "full" or None (up to date) for manifest m."""
     m = m or _st["manifest"]; cur = current()
     if not m or not cur.get("build") or int(m.get("build") or 0) <= int(cur["build"]): return None
+    if not os_ok(m): return None                    # needs a newer macOS / Windows: offered once the OS is updated
     if m.get("shell") and m.get("shell") == cur.get("shell") and m.get("patch"): return "patch"
     return "full" if m.get("full") else None
 
@@ -101,7 +159,16 @@ def status():
             "manual": k == "full" and not can_replace_app(), "download_page": core.CLOUD.get("download_url", ""),
             "tried": _st["tried"], "check_error": _st["check_error"], "failed": _st["failed"] or "",
             "wait": _st.get("wait"), "source": MANIFEST_URL.rsplit("/", 1)[0] + "/" if MANIFEST_URL else "",
-            "manifest_url": MANIFEST_URL, "via": _st["via"], "file_url": ((m.get(k) or {}).get("url") if k else None)}     # download retrying by itself: {"reason": "scan"|"net"|"busy", "since", "next", "tries"}     # Settings shows the last check and why it failed
+            "manifest_url": MANIFEST_URL, "via": _st["via"], "file_url": ((m.get(k) or {}).get("url") if k else None),
+            "channel": channel(), "beta_url": beta_url() if MANIFEST_URL else "", "beta": bool(m.get("beta")),
+            "os_blocked": _os_blocked(m)}     # download retrying by itself: {"reason": "scan"|"net"|"busy", "since", "next", "tries"}     # Settings shows the last check and why it failed
+
+
+def _os_blocked(m):
+    """A newer build is out, but not for this OS version: {"need", "have", "os"} for Settings, else None."""
+    cur = int(current().get("build") or 0)
+    if not m or int(m.get("build") or 0) <= cur or os_ok(m): return None
+    return {"need": str(m.get("min_os")), "have": os_version(), "os": "Windows" if core.IS_WIN else "macOS"}
 
 
 def _set(**kw):
@@ -115,11 +182,14 @@ def check(force=False):
     if not enabled(): return status()
     if not force and time.time() - _st["checked"] < CHECK_EVERY: return status()
     try:
-        # from / os: which build is asking, so the site's request log shows whether installed copies reach it (no user data)
-        q = f"t={int(time.time())}&from={current().get('build') or 0}&os={'win' if core.IS_WIN else 'mac'}"
-        req = urllib.request.Request(MANIFEST_URL + ("&" if "?" in MANIFEST_URL else "?") + q, headers=UA)
-        with urllib.request.urlopen(req, timeout=15) as r: m = json.loads(r.read())
-        if not isinstance(m, dict) or not m.get("build"): raise ValueError("bad manifest")
+        m = _fetch(MANIFEST_URL)
+        if channel() == "beta":
+            try:
+                b = _fetch(beta_url())
+                # the newer one, unless only stable runs on this OS (a beta that needs a newer macOS mustn't hide a stable update)
+                if int(b["build"]) > int(m["build"]) and (os_ok(b) or not os_ok(m)): m = dict(b, beta=True)
+            except Exception as e:                   # no beta out yet (404), or it can't be read: stable is enough
+                print("beta manifest not read:", repr(e), flush=True)
         _st["checked"] = _st["tried"] = time.time(); _st["check_error"] = ""; _st["via"] = ""
         _take(m)
     except Exception as e:
@@ -130,6 +200,15 @@ def check(force=False):
         try: on_change(status())
         except Exception: pass
     return status()
+
+
+def _fetch(url):
+    # from / os: which build is asking, so the site's request log shows whether installed copies reach it (no user data)
+    q = f"t={int(time.time())}&from={current().get('build') or 0}&os={'win' if core.IS_WIN else 'mac'}"
+    req = urllib.request.Request(url + ("&" if "?" in url else "?") + q, headers=UA)
+    with urllib.request.urlopen(req, timeout=15) as r: m = json.loads(r.read())
+    if not isinstance(m, dict) or not m.get("build"): raise ValueError("bad manifest")
+    return m
 
 
 def _take(m):
@@ -157,6 +236,7 @@ def from_browser(m):
                 raise ValueError(f"bad {k}")
     except (TypeError, ValueError) as e:
         raise RuntimeError(f"更新信息无效({e})")
+    if m.get("beta") and channel() != "beta": m = dict(m, beta=False)
     print("update manifest from the web view: build", m.get("build"), flush=True)
     _st["via"] = "browser"
     _take(m)
