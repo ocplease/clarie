@@ -1,0 +1,12 @@
+# Keep the GitHub Actions the workflows use up to date. Monthly and at most two pull requests open, so it never piles up.
+# Python and .NET dependencies are pinned by hand (windows/package.ps1, build.sh) and stay manual.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ["*"]
