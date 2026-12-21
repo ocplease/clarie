@@ -3,7 +3,7 @@
 Run: python3 tests/test_live_asr.py   (or pytest). Recognition itself runs when MP_LIVE_ASR_MODEL names a SenseVoice folder."""
 import importlib.util, os, sys, tempfile, types, wave
 os.environ["MP_DATA"] = tempfile.mkdtemp()
-os.environ["MP_MODEL_DIR"] = tempfile.mkdtemp()
+os.environ["MP_MODEL_DIR"] = MODEL_DIR = tempfile.mkdtemp()
 MODEL = os.environ.pop("MP_LIVE_ASR_MODEL", None)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
 import numpy as np
@@ -11,13 +11,17 @@ import core, model
 
 # Everything these tests swap out, put back after each test (pytest calls setup_function / teardown_function),
 # so later tests in the same run see the real platform: with IS_WIN left True, file locks on macOS/Linux reach for msvcrt.
-PATCHED = ((core, "IS_WIN"), (core, "LIVE_ASR_REPO"), (core, "asr_model_path"), (core, "whisper_ok"), (importlib.util, "find_spec"))
+# MODEL_ROOT is set again here because core may have been imported (by another test file) before MP_MODEL_DIR was set above:
+# setup() would then write and delete the .complete marker in the developer's real model folder.
+PATCHED = ((core, "IS_WIN"), (core, "LIVE_ASR_REPO"), (core, "MODEL_ROOT"), (core, "asr_model_path"), (core, "whisper_ok"),
+           (importlib.util, "find_spec"))
 _saved = {}
 
 
 def setup_function(f=None):
     _saved.update(attrs=[(o, n, getattr(o, n)) for o, n in PATCHED], sv=dict(core._sv), env=os.environ.get("MP_LIVE_ASR"),
                   find_spec=importlib.util.find_spec)
+    core.MODEL_ROOT = MODEL_DIR
 
 
 def teardown_function(f=None):

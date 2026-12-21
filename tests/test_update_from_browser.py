@@ -10,11 +10,23 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import core, server, updater
 
 TMP = tempfile.mkdtemp()
-updater.MANIFEST_URL = os.environ["MP_UPDATE_URL"]   # updater read it at import, maybe before this file set it (pytest imports server for other tests first)
-updater.WORK, updater.PATCH_DIR = os.path.join(TMP, "updates"), os.path.join(TMP, "patch")
-updater.APP_BUNDLE = os.path.join(TMP, "Clarie.exe" if core.IS_WIN else "Clarie.app")
-updater._RUNNING = {"build": 10, "shell": "s1", "version": "1.0"}
-updater.HOLD_STEPS = (30,)                                  # the backend's own retry would wait 30 s: the handed-over file must not
+PATCH = {"MANIFEST_URL": os.environ["MP_UPDATE_URL"],      # updater read it at import, maybe before this file set it (pytest imports server for other tests first)
+         "WORK": os.path.join(TMP, "updates"), "PATCH_DIR": os.path.join(TMP, "patch"),
+         "APP_BUNDLE": os.path.join(TMP, "Clarie.exe" if core.IS_WIN else "Clarie.app"),
+         "_RUNNING": {"build": 10, "shell": "s1", "version": "1.0"},
+         "HOLD_STEPS": (30,)}                               # the backend's own retry would wait 30 s: the handed-over file must not
+_saved = {}
+
+
+def setup_module(m=None):
+    """Set while this file's tests run (pytest calls setup_module / teardown_module), and put back afterwards for later tests."""
+    _saved.update((k, getattr(updater, k)) for k in PATCH)
+    for k, v in PATCH.items(): setattr(updater, k, v)
+
+
+def teardown_module(m=None):
+    for k, v in _saved.items(): setattr(updater, k, v)
+    _saved.clear()
 
 BASE = "https://127.0.0.1:9/updates/"
 
@@ -95,4 +107,7 @@ def test_from_browser():
 
 
 if __name__ == "__main__":
-    test_from_browser(); print("ok")
+    setup_module()
+    try: test_from_browser()
+    finally: teardown_module()
+    print("ok")
