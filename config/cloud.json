@@ -3,6 +3,7 @@
   "supabase_publishable_key": "sb_publishable__lR7qgoDNFqXzRSqP99g-w_NoKtvCXE",
   "update_url": "https://clarie.card0.app/updates/latest.json",
   "download_url": "https://clarie.card0.app/download",
+  "site_url": "https://clarie.card0.app",
   "credits_per_hour": 15,
   "plans": {
     "free": {
