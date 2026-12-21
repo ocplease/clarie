@@ -120,14 +120,14 @@
 
 ## 支持的智能体
 
-Clarie 通过你电脑上已有的 AI 智能体工作,会自己找到它们:在设置里选一个,它就帮你写纪要、翻译字幕、从会议画面识别发言人、更新待办、回答你的问题。用的是你自己的账户,不需要登录 Clarie,也不消耗额度。
+直接用你电脑上的智能体,用你自己的账户,不扣额度。
 
 <p>
   <kbd><img src="../assets/agents/claude-code.svg" alt="" width="16" valign="middle" /> Claude Code</kbd> &nbsp;
   <kbd><img src="../assets/agents/codex.svg" alt="" width="16" valign="middle" /> Codex</kbd>
 </p>
 
-还可以通过 MCP 连接更多智能体,让它们读取和更新你的会议、决策和待办:
+也可以通过 MCP 连接:
 
 <p>
   <kbd><img src="../assets/agents/claude-desktop.svg" alt="" width="16" valign="middle" /> Claude Desktop</kbd> &nbsp;
@@ -148,7 +148,7 @@ Clarie 通过你电脑上已有的 AI 智能体工作,会自己找到它们:在�
 - **macOS**:[下载 Clarie.dmg](https://clarie.card0.app/download)。需要 macOS 15+、Apple 芯片(M1 及以上)。
 - **Windows**:[下载 Clarie-Setup.exe](https://clarie.card0.app/download/windows)。需要 Windows 10 / 11(64 位)、8 GB 内存,不需要管理员权限。
 
-应用内自动更新。电脑上有 Claude Code 或 Codex 时 Clarie 直接用它,不需要登录;没有的话登录 Clarie 云端,免费方案每月约可处理 3 场会议。
+应用内自动更新。有 Claude Code 或 Codex 就不用登录;否则登录 Clarie 云端(免费方案每月约 3 场会议)。
 
 ---
 
@@ -181,7 +181,7 @@ open Clarie.app
 
 ## 隐私
 
-- 在 Apple 芯片上,语音识别可以完全在本机完成。识别出的文字会发送给你选的智能体(你自己的 Claude Code、Codex,或 Clarie 云端)用于翻译和纪要。登录后,会议中的实时字幕翻译使用 Clarie 云端。
+- 在 Apple 芯片上,语音识别可以完全在本机完成。识别出的文字会发送给你选的智能体(Claude Code、Codex 或 Clarie 云端)用于翻译和纪要。
 - 录像、逐字稿和纪要保存在本机 `~/MeetingPilot-Data` 和你的归档文件夹。
 - 录制前请确认符合公司和与会者的规定。
 

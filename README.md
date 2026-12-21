@@ -121,14 +121,14 @@ A built-in MCP server lets Claude Code, Codex, Claude Desktop, Cursor and more r
 
 ## Supported Agents
 
-Clarie works through the AI agents already on your computer. It finds them on its own: pick one in Settings and it writes your minutes, translates subtitles, reads speakers from the meeting window, keeps to-dos up to date and answers your questions. It uses your own account, with no Clarie sign-in and no credits.
+Uses the agent already on your computer, with your own account and no credits.
 
 <p>
   <kbd><img src="docs/assets/agents/claude-code.svg" alt="" width="16" valign="middle" /> Claude Code</kbd> &nbsp;
   <kbd><img src="docs/assets/agents/codex.svg" alt="" width="16" valign="middle" /> Codex</kbd>
 </p>
 
-Connect more agents over MCP, and they can read and update your meetings, decisions and to-dos:
+Also connects over MCP:
 
 <p>
   <kbd><img src="docs/assets/agents/claude-desktop.svg" alt="" width="16" valign="middle" /> Claude Desktop</kbd> &nbsp;
@@ -149,7 +149,7 @@ Connect more agents over MCP, and they can read and update your meetings, decisi
 - **macOS**: [Download Clarie.dmg](https://clarie.card0.app/download). Needs macOS 15+ on Apple silicon (M1 or newer).
 - **Windows**: [Download Clarie-Setup.exe](https://clarie.card0.app/download/windows). Needs Windows 10 or 11 (64-bit) and 8 GB of memory. No administrator rights are needed.
 
-Clarie updates itself in the app. If you have Claude Code or Codex, Clarie uses it, with no sign-in. Otherwise sign in to Clarie cloud: the free plan covers about three meetings a month.
+Clarie updates itself in the app. With Claude Code or Codex, no sign-in is needed; otherwise sign in to Clarie cloud (free plan: about three meetings a month).
 
 ---
 
@@ -182,7 +182,7 @@ See [docs/development.md](docs/development.md) for the architecture and how each
 
 ## Privacy
 
-- On Apple silicon, speech recognition can run fully on your Mac. Recognized text goes to the agent you pick for translation and minutes: your own Claude Code or Codex, or Clarie cloud. Live subtitle translation during a meeting uses Clarie cloud when you're signed in.
+- On Apple silicon, speech recognition can run fully on your Mac. Recognized text goes to the agent you pick (Claude Code, Codex or Clarie cloud) for translation and minutes.
 - Recordings, transcripts and minutes are stored locally in `~/MeetingPilot-Data` and your archive folder.
 - Check that recording is allowed by your company and by the people in the meeting before you record.
 
