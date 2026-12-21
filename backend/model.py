@@ -1,4 +1,5 @@
-"""Background download of the local Whisper model (about 1.6 GB), run inside the server process.
+"""Background download of the local speech models, run inside the server process: Whisper (about 1.6 GB) and, on Windows,
+first SenseVoice (about 240 MB), which live subtitles use there (core.live_asr_engine), so they work minutes after install.
 
 Started by the dashboard right after onboarding, never by a recording: until the model is complete, core.asr_engine() picks the
 macOS recognizer (Windows: records without live subtitles), so a meeting never waits on a download. Resumable (.part files + HTTP Range), verified against the repo's
@@ -27,16 +28,30 @@ busy = lambda: False                               # set by the server: True whi
 class _Stopped(Exception): pass
 
 
-def _manifest_file(): return os.path.join(core.asr_model_dir(), "manifest.json")
+def targets():
+    """The models this computer uses, in download order: [{"repo", "dir", "want"(path) -> bool, "ready"() -> folder or None}].
+    A model given as a local folder (MP_ASR_MODEL / MP_LIVE_ASR_MODEL) is not downloaded."""
+    t = []
+    if core.sensevoice_wanted() and not os.path.isdir(core.LIVE_ASR_REPO):
+        t.append({"repo": core.LIVE_ASR_REPO, "dir": core.sensevoice_dir(), "want": lambda p: p in core.LIVE_ASR_FILES, "ready": core.sensevoice_path})
+    if core.whisper_wanted() and not os.path.isdir(core.ASR_REPO):
+        t.append({"repo": core.ASR_REPO, "dir": core.asr_model_dir(), "want": lambda p: p.endswith(WANT), "ready": core.asr_model_path})
+    return t
 
 
-def _local_manifest():
-    try: return json.load(open(_manifest_file(), encoding="utf-8"))
+def _missing(): return [t for t in targets() if not t["ready"]()]
+
+
+def _manifest_file(t): return os.path.join(t["dir"], "manifest.json")
+
+
+def _local_manifest(t):
+    try: return json.load(open(_manifest_file(t), encoding="utf-8"))
     except Exception: return None
 
 
-def _on_disk(files):
-    d = core.asr_model_dir(); n = 0
+def _on_disk(t, files):
+    d = t["dir"]; n = 0
     for f in files:
         p = os.path.join(d, f["path"])
         n += f["size"] if os.path.exists(p) else min(f["size"], os.path.getsize(p + ".part")) if os.path.exists(p + ".part") else 0
@@ -44,14 +59,20 @@ def _on_disk(files):
 
 
 def status():
-    """{"state": unsupported|ready|idle|paused|downloading|retrying|verifying|error, "done", "total", "bps", "error", "need"}"""
-    if not core.whisper_wanted(): return {"state": "unsupported"}
-    with _lock: s = dict(_S)
+    """{"state": unsupported|ready|idle|paused|downloading|retrying|verifying|error, "done", "total", "bps", "error", "need",
+    "live": live subtitles have their model (SenseVoice on Windows)}. done/total count every model this computer uses."""
+    ts = targets()
+    if not ts and not core.whisper_wanted(): return {"state": "unsupported"}
+    live = core.live_asr_engine() == "sensevoice" or not core.sensevoice_wanted()
+    with _lock: s = dict(_S, live=live)
     if s["state"] in ("downloading", "retrying", "verifying"): return s
-    if core.asr_model_path(): return {"state": "ready", "total": s["total"] or sum(f["size"] for f in (_local_manifest() or {}).get("files", []))}
+    ms = [(t, _local_manifest(t)) for t in ts]
+    size = lambda m: sum(f["size"] for f in m["files"]) if m else 0
+    if not _missing(): return {"state": "ready", "live": live, "total": s["total"] or sum(size(m) for _, m in ms)}
     if s["state"] == "error": return s
-    m = _local_manifest()                          # not running: report what is already on disk (e.g. paused at 40% before a restart)
-    if m: s["total"], s["done"] = sum(f["size"] for f in m["files"]), _on_disk(m["files"])
+    # not running: report what is already on disk (e.g. paused at 40% before a restart)
+    s["total"] = sum(size(m) for _, m in ms)
+    s["done"] = sum(size(m) if t["ready"]() else _on_disk(t, m["files"]) for t, m in ms if m)
     s["state"] = "paused" if core.settings().get("model_paused") else "idle"
     return s
 
@@ -64,7 +85,7 @@ def _set(**kw):
 
 def start():
     global _thread
-    if not core.whisper_wanted() or core.asr_model_path(): return status()
+    if not _missing(): return status()
     core.save_settings(model_paused=False)
     with _lock:
         if _thread and _thread.is_alive(): return dict(_S)
@@ -84,30 +105,31 @@ def _get(url, headers=None, timeout=30):
     return urllib.request.urlopen(urllib.request.Request(url, headers={**UA, **(headers or {})}), timeout=timeout)
 
 
-def _manifest(ep):
+def _manifest(ep, t):
     """File list with sizes and hashes from the hub's tree API (cached on disk so a paused download knows its total offline)."""
     try:
-        with _get(f"{ep}/api/models/{core.ASR_REPO}/tree/main") as r: tree = json.load(r)
+        with _get(f"{ep}/api/models/{t['repo']}/tree/main") as r: tree = json.load(r)
         files = [{"path": x["path"], "size": x["size"], "sha256": (x.get("lfs") or {}).get("oid"), "git": x.get("oid")}
-                 for x in tree if x.get("type") == "file" and x["path"].endswith(WANT)]
+                 for x in tree if x.get("type") == "file" and t["want"](x["path"])]
         if not files: raise RuntimeError("no model files listed")
-        m = {"repo": core.ASR_REPO, "files": files}
-        json.dump(m, open(_manifest_file(), "w", encoding="utf-8"), indent=1)
+        m = {"repo": t["repo"], "files": files}
+        os.makedirs(t["dir"], exist_ok=True)
+        json.dump(m, open(_manifest_file(t), "w", encoding="utf-8"), indent=1)
         return m
     except Exception:
-        m = _local_manifest()
-        if m and m.get("repo") == core.ASR_REPO: return m
+        m = _local_manifest(t)
+        if m and m.get("repo") == t["repo"]: return m
         raise
 
 
-def _fetch(ep, f, progress):
-    d = core.asr_model_dir(); dst = os.path.join(d, f["path"]); part = dst + ".part"
+def _fetch(ep, t, f, progress):
+    d = t["dir"]; dst = os.path.join(d, f["path"]); part = dst + ".part"
     if os.path.exists(dst): return
     os.makedirs(os.path.dirname(part), exist_ok=True)
     have = os.path.getsize(part) if os.path.exists(part) else 0
     if have > f["size"]: os.remove(part); have = 0
     if have == f["size"]: return
-    url = f"{ep}/{core.ASR_REPO}/resolve/main/{urllib.parse.quote(f['path'])}"
+    url = f"{ep}/{t['repo']}/resolve/main/{urllib.parse.quote(f['path'])}"
     with _get(url, {"Range": f"bytes={have}-"} if have else None) as r:
         if have and r.status != 206: progress(-have); have = 0       # server ignored the range: start this file over
         with open(part, "ab" if have else "wb") as out:
@@ -124,8 +146,8 @@ def _fetch(ep, f, progress):
     if os.path.getsize(part) != f["size"]: raise RuntimeError(f"{f['path']}: connection closed early")
 
 
-def _verify(f):
-    part = os.path.join(core.asr_model_dir(), f["path"]) + ".part"
+def _verify(t, f):
+    part = os.path.join(t["dir"], f["path"]) + ".part"
     if f.get("sha256"):
         h = hashlib.sha256()
         with open(part, "rb") as fp:
@@ -140,14 +162,17 @@ def _verify(f):
 
 
 def _run():
-    d = core.asr_model_dir(); os.makedirs(d, exist_ok=True)
     err = ""
     for attempt in range(6):                                          # network hiccups: back off, alternate endpoints
         ep = ENDPOINTS[attempt % len(ENDPOINTS)]
         try:
-            m = _manifest(ep); files = m["files"]; total = sum(f["size"] for f in files); done = _on_disk(files)
+            todo = [(t, _manifest(ep, t)["files"]) for t in _missing()]
+            total = sum(f["size"] for _, files in todo for f in files)
+            done = sum(_on_disk(t, files) for t, files in todo)
             need = total - done
-            if shutil.disk_usage(d).free < need + DISK_MARGIN: return _set(state="error", error="disk", need=need + DISK_MARGIN)
+            if todo:
+                os.makedirs(todo[0][0]["dir"], exist_ok=True)
+                if shutil.disk_usage(todo[0][0]["dir"]).free < need + DISK_MARGIN: return _set(state="error", error="disk", need=need + DISK_MARGIN)
             _set(state="downloading", total=total, done=done, error="", bps=0)
             win = [time.monotonic(), done]; last = [0.0]
             def progress(n):
@@ -155,14 +180,17 @@ def _run():
                     _S["done"] += n; now = time.monotonic()
                     if now - win[0] >= 2: _S["bps"] = int((_S["done"] - win[1]) / (now - win[0])); win[:] = [now, _S["done"]]
                 if time.monotonic() - last[0] >= 0.5: last[0] = time.monotonic(); _set()
-            for f in files: _fetch(ep, f, progress)
-            _set(state="verifying", bps=0)
-            for f in files:
-                if not os.path.exists(os.path.join(d, f["path"])): _verify(f)
-            for f in files:
-                p = os.path.join(d, f["path"])
-                if os.path.exists(p + ".part"): os.replace(p + ".part", p)
-            open(os.path.join(d, ".complete"), "w").write(json.dumps({"repo": core.ASR_REPO, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}))
+            for t, files in todo:                                     # one model at a time: the first is usable before the next starts
+                d = t["dir"]
+                for f in files: _fetch(ep, t, f, progress)
+                _set(state="verifying", bps=0)
+                for f in files:
+                    if not os.path.exists(os.path.join(d, f["path"])): _verify(t, f)
+                for f in files:
+                    p = os.path.join(d, f["path"])
+                    if os.path.exists(p + ".part"): os.replace(p + ".part", p)
+                open(os.path.join(d, ".complete"), "w").write(json.dumps({"repo": t["repo"], "at": time.strftime("%Y-%m-%dT%H:%M:%S")}))
+                _set(state="downloading", bps=0)
             return _set(state="idle", bps=0)                          # status() now reports "ready"
         except _Stopped:
             return _set(state="idle", bps=0)                          # status() reports "paused" from settings

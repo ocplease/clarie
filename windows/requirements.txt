@@ -6,5 +6,6 @@ imageio-ffmpeg
 truststore
 numpy
 faster-whisper>=1.1        # local Whisper on CPU (CTranslate2); pulls ctranslate2, onnxruntime (VAD), tokenizers
+sherpa-onnx>=2.0,<3        # live subtitles: SenseVoice (ONNX) on the CPU, much faster than speech; about 19 MB with sherpa-onnx-core
 # what the Windows helpers (capture.py, overlay.py, detect.py, perms.py in windows/helpers) need
 -r helpers/requirements.txt

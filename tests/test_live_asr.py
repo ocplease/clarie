@@ -1,0 +1,87 @@
+"""Live subtitles on Windows use SenseVoice once its model is there; Whisper stays for processing afterwards.
+
+Run: python3 tests/test_live_asr.py   (or pytest). Recognition itself runs when MP_LIVE_ASR_MODEL names a SenseVoice folder."""
+import os, sys, tempfile, types, wave
+os.environ["MP_DATA"] = tempfile.mkdtemp()
+os.environ["MP_MODEL_DIR"] = tempfile.mkdtemp()
+MODEL = os.environ.pop("MP_LIVE_ASR_MODEL", None)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
+import numpy as np
+import core, model
+
+
+def setup(win=True, pref="auto", sherpa=True, sv=False, whisper=False):
+    core.IS_WIN = win
+    os.environ["MP_LIVE_ASR"] = pref
+    import importlib.util
+    real = getattr(setup, "real", None) or importlib.util.find_spec; setup.real = real
+    importlib.util.find_spec = lambda n, *a: (object() if sherpa else None) if n == "sherpa_onnx" else real(n, *a)
+    d = core.sensevoice_dir(); os.makedirs(d, exist_ok=True)
+    mark = os.path.join(d, ".complete")
+    if sv: open(mark, "w").write("{}")
+    elif os.path.exists(mark): os.remove(mark)
+    core.asr_model_path = lambda: "/whisper" if whisper else None
+    core.whisper_ok = lambda: True
+
+
+def test_engine_choice():
+    setup(sv=True); assert core.live_asr_engine() == "sensevoice" and core.live_local_fast()
+    setup(sv=False); assert core.live_asr_engine() == "none"                     # Windows before any model: record only
+    setup(sv=False, whisper=True); assert core.live_asr_engine() == "whisper" and not core.live_local_fast()
+    setup(sv=True, pref="whisper", whisper=True); assert core.live_asr_engine() == "whisper"
+    setup(sv=True, sherpa=False, whisper=True); assert core.live_asr_engine() == "whisper"   # hot patch onto an older install
+    setup(win=False, sv=True); assert not core.sensevoice_wanted()                # Macs keep Whisper / the built-in recognizer
+    setup(win=False, pref="sensevoice", sv=True); assert core.live_asr_engine() == "sensevoice"
+    # processing afterwards is unchanged: still Whisper, and cloud is still preferred where Whisper is slow
+    setup(sv=True, whisper=True); assert core.asr_engine() == "whisper" and not core.local_asr_fast()
+
+
+def test_download_order():
+    setup(sv=False, whisper=False)
+    assert [t["repo"] for t in model.targets()] == [core.LIVE_ASR_REPO, core.ASR_REPO]     # the small live model first
+    t = model.targets()[0]
+    assert t["want"]("model.int8.onnx") and t["want"]("tokens.txt") and not t["want"]("model.onnx")   # not the 900 MB float model
+    setup(win=False, sv=False); assert [t["repo"] for t in model.targets()] == [core.ASR_REPO]
+
+
+def test_result_mapping():
+    setup(sv=True)
+    seen = {}
+
+    class Rec:
+        def __init__(self, lang, text, event="<|Speech|>"): self.lang, self.text, self.event = lang, text, event
+        def create_stream(self):
+            r = self
+            class St:
+                def accept_waveform(self, sr, a): seen["sr"] = sr
+                result = types.SimpleNamespace(lang=r.lang, text=r.text, event=r.event)
+            return St()
+        def decode_stream(self, s): pass
+
+    for raw, text, event, want in (("<|yue|>", "你好 。", "<|Speech|>", ("你好。", "zh")), ("<|en|>", "Hello.", "<|Speech|>", ("Hello.", "en")),
+                                   ("<|ja|>", "うち の 中学 は Zoom で", "<|Speech|>", ("うちの中学は Zoom で", "ja")),
+                                   ("<|nospeech|>", "", "<|Speech|>", ("", "")), ("<|ko|>", "안녕하세요", "<|Speech|>", ("안녕하세요", "ko")),
+                                   # no speech: silence / noise, a tone, the first second of a line
+                                   ("<|ko|>", "그.", "<|Speech|>", ("", "ko")), ("<|en|>", "Yeah.", "<|BGM|>", ("", "en")),
+                                   ("<|en|>", ".", "<|Speech|>", ("", "en"))):
+        core._sv.clear(); core._sv[(core.sensevoice_dir(), None)] = Rec(raw, text, event)
+        assert core.sensevoice_transcribe(np.zeros(1600, np.float32), core.sensevoice_dir()) == want, raw
+    assert seen["sr"] == 16000
+
+
+def test_recognizes_speech():
+    """Needs MP_LIVE_ASR_MODEL=<folder with model.int8.onnx, tokens.txt and en.wav (its test_wavs)> and sherpa-onnx."""
+    if not MODEL or not os.path.exists(os.path.join(MODEL, "en.wav")): print("skipped: no MP_LIVE_ASR_MODEL"); return
+    setup.real and setattr(__import__("importlib.util").util, "find_spec", setup.real)
+    core.IS_WIN = True; core.LIVE_ASR_REPO = MODEL; core._sv.clear()
+    w = wave.open(os.path.join(MODEL, "en.wav"))
+    a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+    text, lang = core.sensevoice_transcribe(a, core.sensevoice_path())
+    assert lang == "en" and "chieftain" in text.lower(), (lang, text)
+    assert core.sensevoice_transcribe(np.zeros(16000, np.float32), core.sensevoice_path())[0] == ""
+    assert core.sensevoice_transcribe((0.01 * np.random.randn(32000)).astype(np.float32), core.sensevoice_path())[0] == ""
+
+
+if __name__ == "__main__":
+    for k, f in list(globals().items()):
+        if k.startswith("test_"): f(); print("ok", k)

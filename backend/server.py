@@ -91,9 +91,9 @@ def live_watch(proc, sid):
 def live_asr_choice(asked=None):
     """Live subtitles for a new recording: "cloud" (speech recognition through Clarie's relay, paid plans, 15 credits/hour), "local" (this
     computer) or "off". What the user picked last is remembered; until then: local where it is fast (Whisper on an Apple
-    Silicon Mac), else cloud when signed in to Clarie, else local."""
+    Silicon Mac, SenseVoice on Windows), else cloud when signed in to Clarie, else local."""
     c = asked if asked in ("cloud", "local", "off") else core.settings().get("live_asr")
-    if c not in ("cloud", "local", "off"): c = "local" if core.local_asr_fast() or core.llm_mode() != "cloud" else "cloud"
+    if c not in ("cloud", "local", "off"): c = "local" if core.live_local_fast() or core.llm_mode() != "cloud" else "cloud"
     if c == "cloud" and core.llm_mode() != "cloud": c = "local"           # cloud subtitles need a Clarie account
     return c
 
@@ -496,7 +496,7 @@ class H(http.server.BaseHTTPRequestHandler):
                                            "update": updater.status(),
                                            "target_lang": core.target_lang(), "targets": {k: v[1] for k, v in core.TARGETS.items()}, "translation_cost": core.TRANSLATION_COST,
                                            "detect": {"on": detect.enabled(), "available": detect.available()}, "profile": TD.profile(), "screen_speakers": speakers.enabled(),
-                                           "live_asr": live_asr_choice(), "local_asr_fast": core.local_asr_fast(),
+                                           "live_asr": live_asr_choice(), "local_asr_fast": core.live_local_fast(), "live_engine": core.live_asr_engine(),
                                            "archive": core.ARCHIVE, "data": core.DATA, "platform": "windows" if core.IS_WIN else "mac"})
             if p == "/api/llm_test":
                 try:
@@ -1003,11 +1003,11 @@ if __name__ == "__main__":
     except Exception as e: print("agent launcher not written:", e, flush=True)
     threading.Thread(target=post_worker, daemon=True).start()
     model.busy = lambda: S["live_proc"] is not None
-    model.on_change = lambda m: broadcast({"ev": "model", "model": m, "asr": core.asr_engine()})
+    model.on_change = lambda m: broadcast({"ev": "model", "model": m, "asr": core.asr_engine(), "live_engine": core.live_asr_engine()})
     updater.busy = lambda: S["live_proc"] is not None or S["post_sid"] is not None or not S["post_q"].empty()
     updater.on_change = lambda u: broadcast({"ev": "update", "update": u})
     if updater.enabled(): threading.Thread(target=updater.loop, daemon=True).start()
-    if core.IS_WIN: model.start()      # Windows has no built-in recognizer to fall back on: fetch Whisper in the background right away
+    if core.IS_WIN: model.start()      # Windows has no built-in recognizer to fall back on: fetch SenseVoice, then Whisper, right away
     threading.Thread(target=DET.run, daemon=True).start()
     share.start(broadcast)       # shared meetings: keep them in step with their cloud copy
     print(f"Clarie backend on http://127.0.0.1:{PORT}  data={core.DATA}  archive={core.ARCHIVE}  llm={core.llm_mode()}", flush=True)

@@ -115,6 +115,10 @@ POST_MODEL = os.environ.get("MP_POST_MODEL", "claude-sonnet-5-5")
 # Whisper large-v3-turbo: the MLX build on Apple silicon, the CTranslate2 build (faster-whisper, int8 on the CPU) on Windows
 ASR_REPO = os.environ.get("MP_ASR_MODEL", "mobiuslabsgmbh/faster-whisper-large-v3-turbo" if IS_WIN else "mlx-community/whisper-large-v3-turbo")
 WHISPER_MIN_RAM = (8 if IS_WIN else 16) * 2 ** 30
+# Live subtitles on Windows: SenseVoice-Small (int8 ONNX, about 240 MB, run by sherpa-onnx). Whisper on the CPU is slower than
+# speech there; SenseVoice is non-autoregressive and recognizes a line in a few hundred ms, language included (zh/en/ja/ko/yue).
+LIVE_ASR_REPO = os.environ.get("MP_LIVE_ASR_MODEL", "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17")
+LIVE_ASR_FILES = ("model.int8.onnx", "tokens.txt")
 os.makedirs(DATA, exist_ok=True)
 
 
@@ -281,6 +285,71 @@ def asr_engine():
     if pref == "apple" or not whisper_ok(): return "apple"
     if pref == "whisper": return "whisper"                            # dev: mlx_whisper fetches the model itself if it is missing
     return "whisper" if asr_model_path() else "apple"
+
+
+# ------------------------------------------------------------------ SenseVoice (live subtitles on Windows)
+def sensevoice_wanted():
+    """Live subtitles on this computer should use SenseVoice: Windows (Whisper there runs on the CPU, slower than speech).
+    MP_LIVE_ASR=sensevoice turns it on elsewhere (dev, benchmarks); MP_LIVE_ASR=whisper turns it off."""
+    import importlib.util
+    pref = os.environ.get("MP_LIVE_ASR", "auto")
+    if pref == "whisper" or not (IS_WIN or pref == "sensevoice"): return False
+    return importlib.util.find_spec("sherpa_onnx") is not None
+
+
+def sensevoice_dir():
+    return LIVE_ASR_REPO if os.path.isdir(LIVE_ASR_REPO) else os.path.join(MODEL_ROOT, LIVE_ASR_REPO.replace("/", "--"))
+
+
+def sensevoice_path():
+    """Folder of the complete SenseVoice model (backend/model.py fetches it before Whisper), or None."""
+    d = sensevoice_dir()
+    if os.path.isdir(LIVE_ASR_REPO): return d if all(os.path.exists(os.path.join(d, f)) for f in LIVE_ASR_FILES) else None
+    return d if os.path.exists(os.path.join(d, ".complete")) else None
+
+
+def live_asr_engine():
+    """Recognizer for live subtitles on this computer: "sensevoice" on Windows once its model is there, else asr_engine().
+    Processing afterwards keeps asr_engine() (Whisper), and only for meetings without a live transcript."""
+    if sensevoice_wanted() and sensevoice_path(): return "sensevoice"
+    return asr_engine()
+
+
+def live_local_fast():
+    """Live subtitles on this computer keep up with speech: Whisper on the Apple GPU, or SenseVoice (Windows)."""
+    return local_asr_fast() or live_asr_engine() == "sensevoice"
+
+
+_sv = {}
+_CJK = "\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef"     # CJK punctuation, kana, ideographs, full-width forms
+SV_LANG = {"zh": "zh", "en": "en", "ja": "ja", "ko": "ko", "yue": "zh"}      # Cantonese is shown and translated as Chinese
+
+
+def _sv_model(path, language):
+    if (path, language) not in _sv:
+        import sherpa_onnx
+        _sv[(path, language)] = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+            model=os.path.join(path, LIVE_ASR_FILES[0]), tokens=os.path.join(path, LIVE_ASR_FILES[1]),
+            num_threads=max(1, min(4, (os.cpu_count() or 4) // 2)), use_itn=True, language=language or "auto")
+    return _sv[(path, language)]
+
+
+def sensevoice_transcribe(audio, path, language=None):
+    """One line (16 kHz float32) -> (text, language). language: "zh" / "en" / "ja" when the meeting's language was chosen,
+    else detected per line. Text comes punctuated, numbers as digits (use_itn); "" for no speech."""
+    rec = _sv_model(path, language if language in ("zh", "en", "ja", "ko", "yue") else None)
+    s = rec.create_stream(); s.accept_waveform(16000, audio); rec.decode_stream(s)
+    r = s.result
+    lang = SV_LANG.get((r.lang or "").strip("<|>"), "")
+    # it sometimes puts a space between Japanese (and Chinese) words: "うち の 中学 は"; spaces next to Latin text stay
+    text = tidy(re.sub(f"(?<=[{_CJK}])\\s+(?=[{_CJK}])", "", r.text or ""))
+    # what it says for no speech: silence, room noise and coughs come back as a short Korean "그."; music or a tone as
+    # "Yeah." tagged <|BGM|>; the first 1 s of a line often as a lone "."
+    words = re.sub(r"[^\w]+", " ", text).split()
+    hangul = re.search(r"[\uac00-\ud7a3]", text)
+    if not words or (hangul and len("".join(words)) <= 2) or ("Speech" not in (r.event or "Speech") and len(words) <= 2):
+        return "", lang or language or ""
+    return text, lang or language or ""
 
 
 _fw = {}

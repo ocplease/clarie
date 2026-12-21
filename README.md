@@ -97,7 +97,7 @@ A built-in MCP server lets Claude Code, Codex, Claude Desktop, Cursor and more r
 - **Meeting detection**: when Zoom, Teams, Meet, FaceTime or Slack starts using the microphone, a small card offers to start recording.
 - **Calendar reminders**: get a "starts in 1 minute · Join & record" prompt from the calendars already on your Mac.
 - **Quick notes**: jot notes during a meeting or on their own, and Clarie folds them into the minutes.
-- **On-device speech recognition**: on Apple silicon, Whisper runs locally on the GPU, and Windows uses faster-whisper on the CPU. Cloud recognition is optional.
+- **On-device speech recognition**: on Apple silicon, Whisper runs locally on the GPU, and Windows uses SenseVoice on the CPU for live subtitles (fast enough to keep up with speech) and faster-whisper for imported files. Cloud recognition is optional.
 - **Your glossary**: add names and team jargon so they're recognized and translated correctly.
 - **Markdown archive**: every meeting is saved as a tidy Markdown file with minutes, to-dos and the full transcript.
 

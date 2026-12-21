@@ -1,6 +1,6 @@
 """Live capture -> speech recognition -> cloud translation. Recognition (--asr): "cloud" = cloud speech recognition through
-Clarie's relay (lineasr.py; speech only, 15 credits an hour), "local" = Whisper on capable Macs / macOS built-in / Whisper on
-the CPU on Windows, "off" = record only (subtitles come from processing afterwards). Emits events for the dashboard, drives the on-screen overlay,
+Clarie's relay (lineasr.py; speech only, 15 credits an hour), "local" = Whisper on capable Macs / macOS built-in / SenseVoice on
+Windows (Whisper on the CPU there until SenseVoice's model is downloaded), "off" = record only (subtitles come from processing afterwards). Emits events for the dashboard, drives the on-screen overlay,
 and records the chosen window to <session>/raw.mp4 (finalized on SIGINT).
 Pause / resume (the stop square on the meeting page, then Resume): SIGUSR1 stops the capture, so nothing is recorded while
 paused, but this process stays up with its model, transcript and clock; SIGUSR2 starts a new capture into the next segment
@@ -165,13 +165,15 @@ def updentry(k, **kw):
 
 
 # ---------------------------------------------------------------- ASR
-ENGINE = "cloud" if args.asr == "cloud" else "none" if args.asr == "off" else core.asr_engine()
+ENGINE = "cloud" if args.asr == "cloud" else "none" if args.asr == "off" else core.live_asr_engine()
+LOCAL = ENGINE in ("whisper", "sensevoice")      # lines cut here and recognized on this computer
 terms = core.glossary()
 # Whisper prompt = the previous final line in the same language. It keeps casing/punctuation and carries names along.
 # A fixed "Names and terms: ..." prompt made Whisper skip the start of a line: on a 65 s test meeting live recall fell
 # to 36% of words (72% without it); the previous line scored as well as no prompt, with properly punctuated text.
 prev_line = {}
-ASR_MODEL = core.asr_model()
+ASR_MODEL = core.sensevoice_path() if ENGINE == "sensevoice" else core.asr_model()
+if ENGINE != "cloud": core.update_meta(args.session, live_engine=ENGINE)
 
 
 # Language per line. Speakers may switch between Chinese, English and Japanese at any time, so nothing is locked: every
@@ -199,6 +201,9 @@ def asr_run(audio, final=True, line=None, guess=False):
     """(text, language), or None for an in-progress clip whose language is still uncertain.
     guess=True (a line's first preview): use the previous line's language instead of checking, so the first words show ~0.8 s
     sooner; it is not remembered for the line, whose language is still checked by the next preview or the final recognition."""
+    if ENGINE == "sensevoice":         # language comes with the text, from the same pass: nothing to check first
+        text, lang = core.sensevoice_transcribe(audio, ASR_MODEL, args.lang)
+        return (text if final else re.sub(r"[。.]$", "", text)), lang     # a line still being spoken has no full stop yet
     lang = args.lang or line_lang.get(line) or (last_lang[0] if guess and not final else None)
     if not lang:
         p = core.whisper_lang_probs(audio, ASR_MODEL)
@@ -212,7 +217,7 @@ def asr_run(audio, final=True, line=None, guess=False):
     return core.whisper_text(r), r.get("language") or lang or ""
 
 
-if ENGINE == "whisper":
+if LOCAL:
     emit(ev="status", msg="loading speech model")
     asr_run(np.zeros(SR, dtype=np.float32))
 elif ENGINE == "none": log("recording without live subtitles", "(turned off)" if args.asr == "off" else "(no speech model yet: Windows, still downloading)")
@@ -230,7 +235,7 @@ sent_n = 0
 
 def speaking():
     """Audio that may still continue the current sentence is being heard or recognized."""
-    return ENGINE in ("whisper", "cloud") and (globals().get("in_sp", False) or inflight[0] > 0 or bool(cloud and cloud.busy()))
+    return (LOCAL or ENGINE == "cloud") and (globals().get("in_sp", False) or inflight[0] > 0 or bool(cloud and cloud.busy()))
 
 
 GREY_MAX = 220          # the sentence being spoken shows only its last ~2 lines on screen (CJK characters count double)
@@ -490,7 +495,7 @@ threading.Thread(target=ticker, daemon=True).start()
 emit(ev="listening")
 for raw in source():
     if raw is None:                    # paused: the audio breaks here, so the line being spoken ends now
-        if ENGINE in ("whisper", "cloud"):
+        if LOCAL or ENGINE == "cloud":
             if in_sp and nsp >= MIN_SPEECH: submit_line(utt, t_start, clock)
             else: asm.set_partial("")
             in_sp, utt, urms, silent, nsp = False, [], [], 0.0, 0
@@ -537,7 +542,7 @@ for raw in source():
                 if nsp >= MIN_SPEECH: submit_line(utt[:k], t_start, t_cut)
                 t_start, utt, urms, silent, last_partial, previewed = t_cut, utt[k:], urms[k:], 0.0, clock, False
                 nsp = sum(1 for r_ in urms if r_ > thr)
-            elif ENGINE == "whisper" and silent < PREVIEW_QUIET and (length >= FIRST_PREVIEW if not previewed else clock - last_partial >= PREVIEW_EVERY):
+            elif LOCAL and silent < PREVIEW_QUIET and (length >= FIRST_PREVIEW if not previewed else clock - last_partial >= PREVIEW_EVERY):
                 # first words early, then every PREVIEW_EVERY; none once the speaker has paused: the line is probably about
                 # to end, and its final recognition should not have to wait for a preview that is already out of date
                 last_partial = clock
@@ -546,7 +551,7 @@ for raw in source():
         else: preroll.append(x)
     if stop_evt.is_set() or (args.seconds and clock >= args.seconds): break
 
-if in_sp and nsp >= MIN_SPEECH and ENGINE in ("whisper", "cloud"): submit_line(utt, t_start, clock)
+if in_sp and nsp >= MIN_SPEECH and (LOCAL or ENGINE == "cloud"): submit_line(utt, t_start, clock)
 source_done.set()
 if cloud and ENGINE == "cloud":
     emit(ev="status", msg="finishing subtitles")
