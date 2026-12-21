@@ -22,7 +22,7 @@
 <h3 align="center"><a href="https://clarie.card0.app/download"><ins>Download for Mac</ins></a> &nbsp;·&nbsp; <a href="https://clarie.card0.app/download/windows"><ins>Download for Windows</ins></a> &nbsp;·&nbsp; <a href="#build-from-source"><ins>Build from source →</ins></a></h3>
 
 <p align="center">
-  <img src="docs/assets/readme/live.webp" alt="Clarie recording a weekly product sync: the newest line large at the top, earlier English and Japanese lines below with their translations, and the user's own notes" width="960" />
+  <img src="docs/assets/readme/hero.webp" alt="Clarie playing back a recorded video with bilingual subtitles: the Japanese line on top and its English translation below" width="960" />
 </p>
 
 ## Features
