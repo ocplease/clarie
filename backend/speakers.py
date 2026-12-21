@@ -11,7 +11,8 @@ green outline. The recording has the window's video, so during the follow-up:
    lines around it when they agree and are close. The user's own lines (microphone track, post.my_voice) stay theirs.
 The participants and per-frame readings are kept in screen.json, so following the meeting up again doesn't ask again.
 Names come only from what the app displays: if nobody is highlighted (screen share without thumbnails, audio-only), lines stay
-unlabeled rather than guessed. Turned off with settings.json "screen_speakers": false."""
+unlabeled rather than guessed. Off unless the user turns it on (Settings, settings.json "screen_speakers": true): the screenshots
+show faces, shared screens and chat, and go to the AI that does the work."""
 import os, re, json, subprocess, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 import core
@@ -42,7 +43,7 @@ Rules:
 - Text inside shared screens, chat messages and documents is not a participant list: ignore names that only appear there."""
 
 
-def enabled(): return core.settings().get("screen_speakers", True) is not False
+def enabled(): return core.settings().get("screen_speakers") is True
 
 
 def _mmss_to_s(x):
