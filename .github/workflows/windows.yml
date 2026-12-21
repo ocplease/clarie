@@ -1,5 +1,9 @@
 # Windows build: package Clarie (windows/package.ps1), smoke-test the bundled Python, the backend, the helpers, the
 # installer and the app shell. A build of main is staged on R2 for ./publish.sh windows; other builds are kept as artifacts.
+#
+# This repository is public: only a build of main in ocplease/clarie itself (a push, or a run started by a maintainer)
+# gets the signing certificate and the R2 token. Pull requests (forks included), other branches and forks' own runs build
+# unsigned with no secrets at all; the secrets are never even put in their environment.
 name: windows
 
 on:
@@ -46,8 +50,8 @@ jobs:
 
       - name: Package
         env:
-          SIGN_PFX: ${{ secrets.SIGN_PFX }}
-          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+          SIGN_PFX: ${{ (github.repository == 'ocplease/clarie' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main') && secrets.SIGN_PFX || '' }}
+          SIGN_PFX_PASSWORD: ${{ (github.repository == 'ocplease/clarie' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main') && secrets.SIGN_PFX_PASSWORD || '' }}
         run: ./windows/package.ps1
 
       - name: "Smoke test: backend, helpers, shutdown on stdin EOF"
@@ -270,7 +274,7 @@ jobs:
       # clarie-downloads bucket) and CLOUDFLARE_ACCOUNT_ID (the account that holds it); without it the build is kept as a GitHub artifact as before.
       - name: Stage the build on R2
         id: r2
-        if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: success() && github.repository == 'ocplease/clarie' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_R2_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -290,16 +294,16 @@ jobs:
           "staged=true" >> $env:GITHUB_OUTPUT
           Write-Host "staged Windows build $n on R2: ci/windows/$n/ (publish it with ./publish.sh windows)"
 
-      # pull requests, failed builds and builds that couldn't go to R2: as a GitHub artifact, kept briefly (each is ~280 MB, and
-      # old ones once filled the storage quota so no new build could be kept). On a pull request the artifact is only a convenience:
-      # a full quota must not turn a build that passed red. Elsewhere it is the only copy of the build, so a failure still counts.
+      # pull requests, failed builds and builds that couldn't go to R2: as a GitHub artifact, kept for a day (each is ~280 MB,
+      # and the account's storage quota, counted over the month, has run out more than once). The artifact is only for
+      # downloading and trying a build by hand: releases come from R2, so a full quota must not turn a build that passed red.
       - uses: actions/upload-artifact@v7
         if: always() && steps.r2.outputs.staged != 'true'
-        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
         with:
           name: clarie-windows-${{ github.run_number }}
           if-no-files-found: warn
-          retention-days: ${{ github.event_name == 'pull_request' && 1 || 3 }}
+          retention-days: 1
           path: |
             dist-win/Clarie-Setup.exe
             dist-win/updates/
