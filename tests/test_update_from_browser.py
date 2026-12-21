@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import core, server, updater
 
 TMP = tempfile.mkdtemp()
+updater.MANIFEST_URL = os.environ["MP_UPDATE_URL"]   # updater read it at import, maybe before this file set it (pytest imports server for other tests first)
 updater.WORK, updater.PATCH_DIR = os.path.join(TMP, "updates"), os.path.join(TMP, "patch")
 updater.APP_BUNDLE = os.path.join(TMP, "Clarie.exe" if core.IS_WIN else "Clarie.app")
 updater._RUNNING = {"build": 10, "shell": "s1", "version": "1.0"}

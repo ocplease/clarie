@@ -7,7 +7,20 @@ os.environ["MP_DATA"] = tempfile.mkdtemp()
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
 import cloudasr, core, socket
 
-cloudasr.RETRIES = (0.01,) * 6
+# run() swaps these out; put them back after each test (pytest calls setup_function / teardown_function), or later tests in the
+# same run read no settings at all (the secretary then doesn't know whose to-dos are the user's)
+PATCHED = ((core, "settings"), (core, "save_settings"), (cloudasr.CloudASR, "_connect"), (cloudasr, "RETRIES"))
+_saved = []
+
+
+def setup_function(f=None):
+    _saved[:] = [(o, n, o.__dict__[n]) for o, n in PATCHED]
+    cloudasr.RETRIES = (0.01,) * 6
+
+
+def teardown_function(f=None):
+    for o, n, v in _saved: setattr(o, n, v)
+    _saved.clear()
 
 
 class Conn:
@@ -56,4 +69,8 @@ def test_not_remembered_when_https_fails_too():
 
 if __name__ == "__main__":
     for n, f in list(globals().items()):
-        if n.startswith("test_"): f(); print("ok", n)
+        if n.startswith("test_"):
+            setup_function(f)
+            try: f()
+            finally: teardown_function(f)
+            print("ok", n)
