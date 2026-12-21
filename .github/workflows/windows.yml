@@ -117,6 +117,32 @@ jobs:
           & $py -I $f
           if ($LASTEXITCODE -ne 0) { throw "faster-whisper failed ($LASTEXITCODE)" }
 
+      - name: "Smoke test: SenseVoice (sherpa-onnx) recognizes speech in Clarie's live path"
+        run: |
+          $py = (Resolve-Path dist-win\Clarie\python\python.exe).Path
+          $m = Join-Path $env:RUNNER_TEMP sensevoice
+          New-Item -ItemType Directory -Force $m | Out-Null
+          $r = 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main'
+          foreach ($f in 'model.int8.onnx', 'tokens.txt', 'test_wavs/en.wav') { Invoke-WebRequest "$r/$f" -OutFile (Join-Path $m (Split-Path $f -Leaf)) }
+          $env:MP_LIVE_ASR_MODEL = $m; $env:MP_DATA = Join-Path $env:RUNNER_TEMP sv-data
+          $code = @'
+          import os, sys, time, wave, numpy as np
+          sys.path.insert(0, os.path.join(sys.argv[1], "app", "backend"))
+          import core
+          assert core.sensevoice_wanted() and core.sensevoice_path(), "SenseVoice not picked up"
+          assert core.live_asr_engine() == "sensevoice", core.live_asr_engine()
+          w = wave.open(os.path.join(os.environ["MP_LIVE_ASR_MODEL"], "en.wav"))
+          a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+          core.sensevoice_transcribe(a[:16000], core.sensevoice_path())
+          t = time.time(); text, lang = core.sensevoice_transcribe(a, core.sensevoice_path()); dt = time.time() - t
+          print("ok:", lang, f"{len(a) / 16000:.1f} s of audio in {dt * 1000:.0f} ms:", text)
+          assert lang == "en" and "chieftain" in text.lower(), (lang, text)
+          '@
+          $f = Join-Path $env:RUNNER_TEMP sensevoice_smoke.py
+          Set-Content -Encoding utf8NoBOM $f $code
+          & $py -I $f (Resolve-Path dist-win\Clarie).Path
+          if ($LASTEXITCODE -ne 0) { throw "SenseVoice failed ($LASTEXITCODE)" }
+
       - name: "Smoke test: installer, app shell, uninstaller"
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'Clarie Install'      # a space in the path on purpose

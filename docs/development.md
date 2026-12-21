@@ -20,7 +20,7 @@
 - 归档 `~/project/MeetingMinutes/<日期>_<主题>.md`(纪要 + To-do + 人员 + 逐句记录)、`subtitles/*.srt`、`README.md` 索引。
 
 ## 结构
-- `backend/live.py` 实时:ScreenCaptureKit 抓窗口音视频 → 本地 Whisper(Apple GPU/MLX)→ 模型翻译 → 字幕条。
+- `backend/live.py` 实时:ScreenCaptureKit 抓窗口音视频 → 本地 Whisper(Apple GPU/MLX;Windows 上是 SenseVoice,见「Windows 版」)→ 模型翻译 → 字幕条。
 - `backend/post.py` 后处理(上面 7 步,开始前按时长扣额度);`backend/server.py` 本地 API + SSE;`backend/detect.py` + `src/detect.swift` 自动检测会议;`backend/mcp_server.py` / `backend/agents.py` 给 AI 智能体的 MCP 服务器和连接设置;`web/index.html` Dashboard(首页 / 会议 / 升级与额度);`web/callback.html` 浏览器登录/支付回调;`app/main.swift` Mac 外壳。
 - 环境变量:`MP_LIVE_MODEL`(默认 claude-haiku-5-5)、`MP_POST_MODEL`(默认 claude-sonnet-5-5)、`MP_DATA`、`MP_ARCHIVE`、`MP_PORT`。
 - 实时字幕可以走云端(见「云端实时字幕」)、这台电脑或关闭(`live.py --asr cloud|local|off`)。
@@ -139,7 +139,7 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 - 自带模型(`MP_LLM_*` 或 Claude)时不需要登录,也不扣额度;云端实时字幕和会后云端识别需要登录。
 
 ### 云端实时字幕
-录制时选「实时字幕:云端 / 这台电脑 / 关闭」(选择会记住;没选过时:Apple 芯片 Mac 默认这台电脑,其他电脑登录后默认云端)。Windows 上的本地 Whisper 只能跑 CPU,常常跟不上语速,云端是给它们的。
+录制时选「实时字幕:云端 / 这台电脑 / 关闭」(选择会记住;没选过时:Apple 芯片 Mac 和已下载 SenseVoice 的 Windows 默认这台电脑,其他电脑登录后默认云端)。Intel / 8 GB 的 Mac 只有系统识别、准确度较低,云端是给它们的;Windows 在 SenseVoice 下载完成前也是。
 - **一句话一个 HTTPS 请求**。`live.py --asr cloud` 用和 Mac 本地识别同一套断句(停顿 0.6 秒断一句;没有停顿就在最长 4 秒、每段话的第一句 3.3 秒处找最安静的地方断开),`backend/lineasr.py` 把每句发给 Clarie 云端的中转(`POST /v1/live/lines/open` 开一次,之后每句 `POST /v1/live/lines/push`),返回就是文字。不用 WebSocket,公司网络也能用。最多 3 句同时在路上,按说话顺序显示;请求失败自动重发(同样的音频不重复扣费)。
 - 会后识别整段录音的路径:`post.py` → `backend/cloudasr.py`(只送说话的部分:前 0.3 秒、后 1 秒;断线自动重连并补发最多 60 秒;用标准库写的 `backend/wsclient.py`,不加依赖,所以能热更新)→ 中转(`config/cloud.json` 的 `live_url`)。识别结果按「送出的音频秒数 → 会议时间」换算回会议时间轴。
 - 中途额度用完 / 连不上 / 中转的识别服务不可用(`PROVIDER_AUTH`):录制继续,只是不再有实时字幕,页面上提示原因;会议标记 `live_incomplete`,会后 `post.py` 重新识别整段录音(而不是用一半的实时字幕)。送出的语音没拿回文字也会标记。
@@ -162,7 +162,11 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 `windows/` 下是 Windows 10/11 版本,后端(`backend/`)和界面(`web/`)与 Mac 共用,只替换原生部分:
 - `windows/shell/`:C#(.NET Framework 4.8,系统自带)+ WebView2 的窗口外壳 `Clarie.exe`,对应 `app/main.swift`:启动画面、启动后端、凭据存 Windows 凭据管理器、关窗口后留在托盘继续检测会议、单实例。
 - `windows/helpers/`:Python 写的 `capture` / `overlay` / `detect` / `perms`,命令行参数和 stdin/stdout 协议与 `src/*.swift` 相同(见其中的 README)。由后端用自带的 Python 运行(`core.helper()`)。
-- 语音识别:faster-whisper(Whisper large-v3-turbo 的 CTranslate2 版本,CPU int8),内存 ≥ 8 GB;后端启动后在后台下载约 1.6 GB 模型到 `%LOCALAPPDATA%\Clarie\models`。下载完成前录制没有实时字幕,会后处理时补上。
+- 语音识别:
+  - **实时字幕用 SenseVoice-Small**(`csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` 的 `model.int8.onnx` + `tokens.txt`,约 240 MB,由 sherpa-onnx 在 CPU 上运行,`core.sensevoice_transcribe`)。Whisper 在 CPU 上跟不上语速:4 核测试机上一句 4 秒的话 Whisper turbo 要约 12 秒(先判语言再识别;选了会议语言也要约 6.5 秒),SenseVoice 约 0.2 秒,语言在同一次推理里给出(中/英/日/韩/粤,粤语按中文处理),所以 Windows 上默认「这台电脑」,也保留中途预览。它没有提示词,术语表只用于翻译;准确度比 Whisper 略低(数字、专有名词偶尔听错),会后「精调」会结合上下文修正。静音、噪音、音乐它会输出「그.」「Yeah.」之类,`sensevoice_transcribe` 把这些丢掉;日文词之间偶尔多出的空格也去掉。`tests/bench_live_asr.py` 用 Clarie 自己的代码比较两种识别的速度(`MP_LIVE_ASR_MODEL` / `MP_ASR_MODEL` 指向模型文件夹)。
+  - **会后识别仍用 faster-whisper**(Whisper large-v3-turbo 的 CTranslate2 版本,CPU int8),内存 ≥ 8 GB,只用于导入的文件和实时字幕没完整的会议;有完整实时字幕的录制直接用 SenseVoice 的逐字稿(`meta.json` 的 `live_engine` 记录实时字幕用的识别)。
+  - 后端启动后在后台依次下载 SenseVoice 和 Whisper(约 1.6 GB)到 `%LOCALAPPDATA%\Clarie\models`(`backend/model.py`,进度是两者合计;`status()["live"]` 表示实时字幕的模型已就绪)。SenseVoice 下载完成前实时字幕用 Whisper(已下载时)或没有实时字幕,会后处理时补上。
+  - 开发:`MP_LIVE_ASR=whisper` 让 Windows 实时字幕回到 Whisper;`MP_LIVE_ASR=sensevoice` 在其他系统上也用 SenseVoice;`MP_LIVE_ASR_MODEL` 换模型(Hugging Face 仓库名或本地文件夹)。热更新到没有 sherpa-onnx 的旧安装时自动用 Whisper(`requirements.txt` 变了,新安装包才带 sherpa-onnx)。
 - Windows 上没有进程信号:后端对 `live.py` / `capture` 的暂停、继续、停止改为写一行到子进程 stdin(`core.send_ctl` / `core.on_ctl`);外壳关闭后端的 stdin 即让它正常退出。
 - 打包:`windows/package.ps1`(PowerShell 7,需 uv、.NET SDK、Inno Setup 6)生成 `dist-win/Clarie-Setup.exe` 和应用内更新文件(`latest-windows.json`、`Clarie-win-patch-<build>.zip`、`Clarie-Setup-<build>.exe`;补丁名带 `win`,因为同一提交的 Mac 版构建号相同)。`.github/workflows/windows.yml` 在 GitHub Actions 的 Windows 机器上自动打包并做冒烟测试;`main` 上的构建通过后,把更新文件和安装包暂存到 R2 的 `ci/windows/<build>/`(站点不对外提供这个路径,存储桶的生命周期规则 7 天后自动删除;需要仓库 Secret `CLOUDFLARE_R2_TOKEN`(一个能编辑该存储桶的 Cloudflare API Token)和 `CLOUDFLARE_ACCOUNT_ID`;没有时构建放在 Artifacts 里)。PR 的构建、失败的构建和没暂存成功的构建仍放在该次运行的 Artifacts 里(PR 保留 1 天,其余 3 天;每个约 280 MB,以前保留 14 天把 GitHub 的存储额度占满过)。
 - 发布:在 Mac 上运行 `./publish.sh windows`,上传本机的 `dist-win/`;没有或版本号不是当前提交的时,自动从 R2 的 `ci/windows/<build>/` 取 CI 暂存的这个版本(`BUILD=…` 指定版本号;`WIN_RUN=<run id>` 改用该次运行的 GitHub Artifacts,需要 `gh`,不检查版本号),逐个核对 sha256 后上传,最后上传 `updates/latest-windows.json`。更新说明取同一版本号的 Mac 版说明(`NOTES="…"` 覆盖)。安装包同时以 `Clarie-Setup.exe` 放在存储桶根目录。`./publish.sh`(不带参数)同时发布 Mac 和 Windows。不在 Mac 上也能发布(比如公司网络拦了 R2 下载或 git push):GitHub Actions → `publish-windows` → Run workflow(选 `main`),填版本号 `build`(只能是数字)和可选的更新说明 `notes`,它在云端运行 `./publish.sh windows`(用 Secret `CLOUDFLARE_R2_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`),最后确认 `https://clarie.card0.app/updates/latest-windows.json` 已是这个版本。

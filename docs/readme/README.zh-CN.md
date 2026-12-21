@@ -96,7 +96,7 @@
 - **自动检测会议**:Zoom、Teams、Meet、FaceTime、Slack 打开麦克风时,屏幕角落弹出小卡片,一点就开始录制。
 - **日历提醒**:读取 Mac 上已有的日历,会前弹出「1 分钟后开始 · 加入并录制」。
 - **快速笔记**:会议中或平时随手记,Clarie 会把它们整理进纪要。
-- **本机语音识别**:Apple 芯片上 Whisper 在本机 GPU 运行,Windows 上用 CPU 跑 faster-whisper。云端识别可选。
+- **本机语音识别**:Apple 芯片上 Whisper 在本机 GPU 运行,Windows 上实时字幕用 CPU 跑 SenseVoice(跟得上语速),导入的文件用 faster-whisper。云端识别可选。
 - **术语表**:加入人名和团队术语,识别和翻译都更准。
 - **Markdown 归档**:每场会议保存为一份整洁的 Markdown,包含纪要、待办和完整逐字稿。
 
