@@ -12,17 +12,50 @@
   <sub><a href="../../README.md">English</a> · <a href="README.ja.md">日本語</a></sub>
 </p>
 
-<h2 align="center">每一场会议,都用你的语言听懂。</h2>
+<h2 align="center">任何会议软件,实时双语字幕。<br/>会一开完,纪要和待办就好了。不用机器人进会。</h2>
 
 <p align="center">
-  开源。Clarie 录制 Mac 或 Windows 电脑上的 Zoom、Teams、Meet 或任何会议软件,对方还在说话时就显示翻译字幕。会议一结束,双语字幕视频、会议纪要和待办全部生成。一个按钮,代替五个工具。
+  Clarie 是一款免费开源的 <b>macOS / Windows</b> 桌面应用。Zoom、Teams、Meet、飞书、腾讯会议或任何窗口,它都能听:对方说话后一两秒,原文和译文就浮在屏幕上;会议结束,自动生成双语字幕视频、会议纪要和待办。纪要、待办和问答可以直接用<b>你自己的 Claude Code 或 Codex</b>,不用注册,不扣额度。
 </p>
 
 <h3 align="center"><a href="https://clarie.card0.app/download"><ins>下载 Mac 版</ins></a> &nbsp;·&nbsp; <a href="https://clarie.card0.app/download/windows"><ins>下载 Windows 版</ins></a> &nbsp;·&nbsp; <a href="#从源码构建"><ins>从源码构建 →</ins></a></h3>
 
+<!-- 发布前:换成 15–20 秒演示 GIF/MP4(见 docs/launch/README-audit.md 镜头 1),静态图留作备用。 -->
 <p align="center">
   <img src="../assets/readme/hero.webp" alt="Clarie 回放录制的视频并显示双语字幕:上方是日文原句,下方是英文译文" width="960" />
 </p>
+
+<p align="center">
+  <sub>如果 Clarie 帮你听懂了一场会,点个 ⭐ 能让更多人找到它。</sub>
+</p>
+
+## 为什么选 Clarie
+
+- **不进会、不打扰。** 直接从系统抓取窗口和声音。参会名单里不会多出一个机器人,不装插件,不用授权日历。
+- **边说边出字幕,不是会后才给逐字稿。** 字幕条浮在任何应用上方,同时显示原文和译文;一句话里中英日混着说也跟得上。
+- **你的电脑,你的 AI。** Apple 芯片上 Whisper 跑在本机 GPU,Windows 上 SenseVoice 跑在本机 CPU。纪要、待办和问答可以跑在你自己的 Claude Code / Codex 上;实时翻译需要快速模型,用 Clarie 云端(有免费方案)或你自己的 OpenAI 兼容接口。
+- **文件归你。** 每场会议存成本地 Markdown,还能导出带字幕的 MP4 和 SRT/ASS。
+- **对智能体开放。** 内置 MCP 服务器,Claude Code、Codex、Cursor 等可以读取、更新你的会议和待办。
+
+### 和同类工具比
+
+| | Clarie | Otter | Granola | 飞书妙记 | 通义听悟 |
+|---|---|---|---|---|---|
+| 能记录什么 | 任何会议软件或窗口,不用机器人进会 | 桌面端不用机器人即可录制;也可以让日历里的 Notetaker 加入 Zoom、Teams、Meet | 任何会议软件,不用机器人进会 | 飞书会议录制、手机录音、上传的音视频文件 | 实时记录、上传的音视频 |
+| 边说边翻译 | ✅ 听懂中英日,字幕可选 17 种语言 | | | | ✅ 中英互译 |
+| 语音识别在本机完成 | ✅ | | | | |
+| 笔记存在哪 | 你自己的硬盘:Markdown、MP4、SRT/ASS | | 默认存在 Granola 云端;转写完成后删除音频 | | |
+| 开源 | ✅ MIT | | | | |
+
+<sub>空白表示该产品官方页面没有说明,不代表没有这项功能。2026-12-21 按以下官方页面核对:<a href="https://otter.ai">otter.ai</a>、<a href="https://otter.ai/integrations/desktop">Otter 桌面端</a>、<a href="https://www.granola.ai/blog/granola-for-windows-setup-teams-and-zoom-capture-and-what-it-controls">Granola for Windows</a>、<a href="https://www.feishu.cn/content/article/7578773484596153570">飞书妙记</a>、<a href="https://tingwu.aliyun.com/home">通义听悟</a>、<a href="https://tingwu.aliyun.com/helpcenter/d1d179">听悟翻译帮助</a>。如有出入欢迎指正。</sub>
+
+Clarie 能听懂**中文、英文和日文**(一句话里混着说也行),可以翻译成 17 种语言。需要其他口语语言,欢迎[提 Issue](https://github.com/ocplease/clarie/issues)。
+
+## 三步上手
+
+1. **安装**:下载 [Mac 版](https://clarie.card0.app/download)(macOS 15+、Apple 芯片)或 [Windows 版](https://clarie.card0.app/download/windows)(Windows 10/11 64 位)。
+2. **选 AI**:装了 Claude Code 或 Codex 会自动识别,纪要、待办和问答直接用它,不用登录。想要实时翻译字幕,登录 Clarie 云端(免费方案每月约 3 场会议)或配置你自己的 OpenAI 兼容接口。
+3. **开会**:Zoom、Teams、Meet、FaceTime、Slack 一打开麦克风,Clarie 就会问你要不要录。字幕立刻出现,会议结束后纪要和待办自动生成。
 
 ## 功能
 
@@ -148,7 +181,7 @@
 - **macOS**:[下载 Clarie.dmg](https://clarie.card0.app/download)。需要 macOS 15+、Apple 芯片(M1 及以上)。
 - **Windows**:[下载 Clarie-Setup.exe](https://clarie.card0.app/download/windows)。需要 Windows 10 / 11(64 位)、8 GB 内存,不需要管理员权限。
 
-应用内自动更新。有 Claude Code 或 Codex 就不用登录;否则登录 Clarie 云端(免费方案每月约 3 场会议)。
+应用内自动更新。有 Claude Code 或 Codex 的话,纪要、待办和问答不用登录;实时翻译字幕需要登录 Clarie 云端(免费方案每月约 3 场会议)或配置你自己的 OpenAI 兼容接口。
 
 ---
 
@@ -179,6 +212,32 @@ open Clarie.app
 
 ---
 
+## 常见问题
+
+<details>
+<summary><b>真的免费吗?哪些东西会上云?</b></summary>
+
+应用以 MIT 许可证开源。语音识别在本机完成。纪要、待办和问答可以用你自己的 Claude Code 或 Codex(用现有订阅,不额外收费)。实时字幕翻译需要快速模型,所以用 Clarie 云端(免费方案每月约 3 场会议)或你自己的 OpenAI 兼容接口(`MP_LLM_*` 环境变量,见 [CONTRIBUTING.md](../../CONTRIBUTING.md))。两者都没有时,实时字幕只显示原文,译文在会后生成。
+</details>
+
+<details>
+<summary><b>其他参会人会看到什么吗?</b></summary>
+
+不会。没有任何东西加入会议,也不会往会议软件里装东西。但录制前请告知与会者,并遵守公司规定和当地法律。
+</details>
+
+<details>
+<summary><b>支持 Intel Mac 或 Linux 吗?</b></summary>
+
+暂不支持。macOS 需要 Apple 芯片(M1 及以上)来跑本机 Whisper。Linux 暂未支持,欢迎贡献。
+</details>
+
+<details>
+<summary><b>支持哪些语言?</b></summary>
+
+能听懂:中文、英文、日文,支持混说。字幕和纪要:简体中文、繁體中文、English、日本語、한국어、Español、Français、Deutsch、Português、Italiano、Русский、العربية、हिन्दी、ไทย、Tiếng Việt、Bahasa Indonesia、Türkçe。
+</details>
+
 ## 隐私
 
 - 在 Apple 芯片上,语音识别可以完全在本机完成。识别出的文字会发送给你选的智能体(Claude Code、Codex 或 Clarie 云端)用于翻译和纪要。
@@ -189,7 +248,7 @@ open Clarie.app
 
 - **问题与建议**:[提交 Issue](https://github.com/ocplease/clarie/issues)。
 - **安全问题**:见 [SECURITY.md](../../SECURITY.md),请不要在公开 Issue 里报告漏洞。
-- **支持我们**:给仓库点个 [Star](https://github.com/ocplease/clarie)。
+- **支持我们**:给仓库点个 [Star](https://github.com/ocplease/clarie) 关注新版本,也欢迎推荐给经常开外语会的朋友。
 
 ## 参与贡献
 

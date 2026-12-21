@@ -13,17 +13,51 @@
   <sub><a href="docs/readme/README.zh-CN.md">中文</a> · <a href="docs/readme/README.ja.md">日本語</a></sub>
 </p>
 
-<h2 align="center">Understand every meeting, in your language.</h2>
+<h2 align="center">Live translated subtitles for any meeting app.<br/>Minutes and to-dos when it ends. No bot joins the call.</h2>
 
 <p align="center">
-  Open source. Clarie records Zoom, Teams, Meet or any other meeting app on your Mac or PC and shows translated subtitles while people are still talking. When the call ends, you get a bilingual subtitled video, minutes and to-dos. One button instead of five tools.
+  Clarie is a free, open-source desktop app for <b>macOS and Windows</b>. It listens to Zoom, Teams, Meet, Feishu, Tencent Meeting or any other window, shows the original and the translation a second or two behind the speaker, and turns the call into a bilingual subtitled video, minutes and to-dos. Minutes, to-dos and chat can run on <b>your own Claude Code or Codex</b>, with no account and no credits.
 </p>
 
 <h3 align="center"><a href="https://clarie.card0.app/download"><ins>Download for Mac</ins></a> &nbsp;·&nbsp; <a href="https://clarie.card0.app/download/windows"><ins>Download for Windows</ins></a> &nbsp;·&nbsp; <a href="#build-from-source"><ins>Build from source →</ins></a></h3>
 
+<!-- TODO before launch: replace this still with a 15–20 s demo GIF/MP4 (docs/launch/README-audit.md, shot 1).
+     GitHub plays an MP4 dragged into the README editor inline; keep a still as fallback. -->
 <p align="center">
   <img src="docs/assets/readme/hero.webp" alt="Clarie playing back a recorded video with bilingual subtitles: the Japanese line on top and its English translation below" width="960" />
 </p>
+
+<p align="center">
+  <sub>If Clarie helps you follow a meeting, a ⭐ helps other people find it.</sub>
+</p>
+
+## Why Clarie
+
+- **Nothing joins your call.** Clarie captures a window and its audio from the OS. No bot in the participant list, no plugin, no calendar access needed.
+- **Subtitles while people talk, not a transcript afterwards.** A floating bar shows the original and the translation over any app, even when a speaker switches languages mid-sentence.
+- **Your machine, your AI.** On Apple silicon, Whisper runs on your GPU; on Windows, SenseVoice runs on your CPU. Minutes, to-dos and chat run on your own Claude Code or Codex if you have them. Live translation needs a fast model: Clarie cloud (free plan) or your own OpenAI-compatible endpoint.
+- **Plain files you own.** Every meeting is saved locally as Markdown, with an MP4 and SRT/ASS subtitles you can export.
+- **Open to your agents.** A built-in MCP server lets Claude Code, Codex, Cursor and others read and update your meetings and to-dos.
+
+### How it compares
+
+| | Clarie | Otter | Granola | Feishu Minutes | Tongyi Tingwu |
+|---|---|---|---|---|---|
+| What it records | Any meeting app or window, no bot | Desktop app records without a bot; a calendar notetaker can also join Zoom, Teams and Meet | Any meeting app, no bot | Feishu Meetings recordings, phone recordings, uploaded files | Live recording, uploaded audio and video |
+| Live translation while people talk | ✅ Hears English, Chinese, Japanese; subtitles in 17 languages | | | | ✅ Chinese ↔ English |
+| Speech recognition on your own device | ✅ | | | | |
+| Where notes are kept | Your disk: Markdown, MP4, SRT/ASS | | Granola's cloud by default; audio deleted after transcription | | |
+| Open source | ✅ MIT | | | | |
+
+<sub>An empty cell means the product's official pages don't say; it is not a claim that the feature is missing. Checked 2026-12-21 against <a href="https://otter.ai">otter.ai</a>, <a href="https://otter.ai/integrations/desktop">Otter desktop</a>, <a href="https://www.granola.ai/blog/granola-for-windows-setup-teams-and-zoom-capture-and-what-it-controls">Granola for Windows</a>, <a href="https://www.feishu.cn/content/article/7578773484596153570">Feishu Minutes</a>, <a href="https://tingwu.aliyun.com/home">Tingwu</a> and <a href="https://tingwu.aliyun.com/helpcenter/d1d179">Tingwu translation help</a>. Corrections welcome.</sub>
+
+Clarie hears **English, Chinese and Japanese** (and switches between them mid-sentence) and translates into 17 languages. If you need another spoken language, please [open an issue](https://github.com/ocplease/clarie/issues).
+
+## Quick start
+
+1. **Install**: download for [Mac](https://clarie.card0.app/download) (macOS 15+, Apple silicon) or [Windows](https://clarie.card0.app/download/windows) (10/11, 64-bit).
+2. **Pick your AI**: if Claude Code or Codex is installed, Clarie uses it for minutes, to-dos and chat, with no sign-in. For live translated subtitles, sign in to Clarie cloud (free plan: about three meetings a month) or set your own OpenAI-compatible endpoint.
+3. **Join any meeting**: when Zoom, Teams, Meet, FaceTime or Slack turns on the mic, Clarie offers to record. Subtitles appear right away; minutes and to-dos arrive when the call ends.
 
 ## Features
 
@@ -149,7 +183,7 @@ Also connects over MCP:
 - **macOS**: [Download Clarie.dmg](https://clarie.card0.app/download). Needs macOS 15+ on Apple silicon (M1 or newer).
 - **Windows**: [Download Clarie-Setup.exe](https://clarie.card0.app/download/windows). Needs Windows 10 or 11 (64-bit) and 8 GB of memory. No administrator rights are needed.
 
-Clarie updates itself in the app. With Claude Code or Codex, no sign-in is needed; otherwise sign in to Clarie cloud (free plan: about three meetings a month).
+Clarie updates itself in the app. With Claude Code or Codex, minutes, to-dos and chat need no sign-in. Live translated subtitles need Clarie cloud (free plan: about three meetings a month) or your own OpenAI-compatible endpoint.
 
 ---
 
@@ -180,6 +214,32 @@ See [docs/development.md](docs/development.md) for the architecture and how each
 
 ---
 
+## FAQ
+
+<details>
+<summary><b>Is it really free? What runs in the cloud?</b></summary>
+
+The app is MIT-licensed. Speech recognition runs on your device. Minutes, to-dos and chat can run on your own Claude Code or Codex (your existing subscription, nothing extra). Live subtitle translation needs a fast model, so it uses Clarie cloud (free plan: about three meetings a month) or your own OpenAI-compatible endpoint (`MP_LLM_*` variables, see [CONTRIBUTING.md](CONTRIBUTING.md)). Without either, live subtitles show the original language and the translation arrives after the call.
+</details>
+
+<details>
+<summary><b>Do the other people in the meeting see anything?</b></summary>
+
+No. Nothing joins the call and nothing is installed in the meeting app. You are still responsible for telling people you record: check your company's rules and local law.
+</details>
+
+<details>
+<summary><b>Does it work on Intel Macs or Linux?</b></summary>
+
+Not yet. macOS needs Apple silicon (M1 or newer) for on-device Whisper. Linux isn't supported; contributions are welcome.
+</details>
+
+<details>
+<summary><b>Which languages?</b></summary>
+
+Spoken: English, Chinese and Japanese, including switching between them. Subtitles and minutes: Simplified and Traditional Chinese, English, Japanese, Korean, Spanish, French, German, Portuguese, Italian, Russian, Arabic, Hindi, Thai, Vietnamese, Indonesian and Turkish.
+</details>
+
 ## Privacy
 
 - On Apple silicon, speech recognition can run fully on your Mac. Recognized text goes to the agent you pick (Claude Code, Codex or Clarie cloud) for translation and minutes.
@@ -190,7 +250,7 @@ See [docs/development.md](docs/development.md) for the architecture and how each
 
 - **Bugs & ideas**: [open an issue](https://github.com/ocplease/clarie/issues).
 - **Security**: see [SECURITY.md](SECURITY.md). Please don't report vulnerabilities in public issues.
-- **Show support**: [star](https://github.com/ocplease/clarie) the repo to follow along.
+- **Show support**: [star the repo](https://github.com/ocplease/clarie) to follow releases, and tell a friend who sits in meetings in a second language.
 
 ## Contributing
 
