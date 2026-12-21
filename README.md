@@ -119,12 +119,37 @@ A built-in MCP server lets Claude Code, Codex, Claude Desktop, Cursor and more r
 
 ---
 
+## Supported Agents
+
+Clarie works through the AI agents already on your computer. It finds them on its own: pick one in Settings and it writes your minutes, translates subtitles, reads speakers from the meeting window, keeps to-dos up to date and answers your questions. It uses your own account, with no Clarie sign-in and no credits.
+
+<p>
+  <kbd><img src="docs/assets/agents/claude-code.svg" alt="" width="16" valign="middle" /> Claude Code</kbd> &nbsp;
+  <kbd><img src="docs/assets/agents/codex.svg" alt="" width="16" valign="middle" /> Codex</kbd>
+</p>
+
+Connect more agents over MCP, and they can read and update your meetings, decisions and to-dos:
+
+<p>
+  <kbd><img src="docs/assets/agents/claude-desktop.svg" alt="" width="16" valign="middle" /> Claude Desktop</kbd> &nbsp;
+  <kbd><img src="docs/assets/agents/cursor.svg" alt="" width="16" valign="middle" /> Cursor</kbd> &nbsp;
+  <kbd><img src="docs/assets/agents/gemini.svg" alt="" width="16" valign="middle" /> Gemini CLI</kbd> &nbsp;
+  <kbd><img src="docs/assets/agents/windsurf.svg" alt="" width="16" valign="middle" /> Windsurf</kbd> &nbsp;
+  <kbd><img src="docs/assets/agents/kimi.svg" alt="" width="16" valign="middle" /> Kimi</kbd> &nbsp;
+  <kbd><img src="docs/assets/agents/workbuddy.svg" alt="" width="16" valign="middle" /> WorkBuddy</kbd> &nbsp;
+  <kbd><img src="docs/assets/agents/doubao.svg" alt="" width="16" valign="middle" /> Doubao</kbd> &nbsp;
+  <kbd><img src="docs/assets/agents/deepseek.svg" alt="" width="16" valign="middle" /> DeepSeek</kbd> &nbsp;
+  <kbd>+ any MCP app</kbd>
+</p>
+
+---
+
 ## Install
 
 - **macOS**: [Download Clarie.dmg](https://clarie.card0.app/download). Needs macOS 15+ on Apple silicon (M1 or newer).
 - **Windows**: [Download Clarie-Setup.exe](https://clarie.card0.app/download/windows). Needs Windows 10 or 11 (64-bit) and 8 GB of memory. No administrator rights are needed.
 
-Clarie updates itself in the app. Sign in to use Clarie cloud for translation and minutes: the free plan covers about three meetings a month.
+Clarie updates itself in the app. If you have Claude Code or Codex, Clarie uses it, with no sign-in. Otherwise sign in to Clarie cloud: the free plan covers about three meetings a month.
 
 ---
 
@@ -151,32 +176,13 @@ You need PowerShell 7, [uv](https://docs.astral.sh/uv/), the .NET SDK and Inno S
 ./windows/package.ps1    # dist-win/Clarie-Setup.exe
 ```
 
-### Choosing the AI model
-
-A build from source can sign in to Clarie cloud like the release builds. To use your own model instead, with no sign-in and no credits, start the app with one of these set:
-
-```bash
-# Any OpenAI-compatible endpoint (OpenAI, OpenRouter, a local server, …)
-export MP_LLM_API_KEY=sk-...
-export MP_LLM_BASE_URL=https://api.openai.com/v1
-export MP_LLM_MODEL=gpt-4.1               # translation, minutes, chat
-export MP_LLM_FAST_MODEL=gpt-4.1-mini      # live subtitles (optional)
-export MP_LLM_VISION_MODEL=gpt-4.1         # reading speaker names from screenshots (optional)
-# export MP_LLM_EXTRA_BODY='{"top_p":0.9}'  # provider-specific options, merged into each request (optional)
-
-# …or Claude
-export ANTHROPIC_API_KEY=sk-ant-...
-
-./Clarie.app/Contents/MacOS/Clarie   # started this way, the app sees your environment
-```
-
-See [docs/development.md](docs/development.md) for the architecture, every environment variable and how each feature works.
+See [docs/development.md](docs/development.md) for the architecture and how each feature works.
 
 ---
 
 ## Privacy
 
-- On Apple silicon, speech recognition can run fully on your Mac. Recognized text is sent to the AI model you choose (Clarie cloud, your own endpoint, or Claude) for translation and minutes.
+- On Apple silicon, speech recognition can run fully on your Mac. Recognized text goes to the agent you pick for translation and minutes: your own Claude Code or Codex, or Clarie cloud. Live subtitle translation during a meeting uses Clarie cloud when you're signed in.
 - Recordings, transcripts and minutes are stored locally in `~/MeetingPilot-Data` and your archive folder.
 - Check that recording is allowed by your company and by the people in the meeting before you record.
 

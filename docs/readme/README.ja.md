@@ -118,12 +118,37 @@
 
 ---
 
+## 対応しているエージェント
+
+Clarie は、パソコンにすでにある AI エージェントを使って動きます。エージェントは自動で見つかります。設定で 1 つ選ぶと、議事録の作成、字幕の翻訳、会議画面からの発言者の読み取り、To-do の更新、質問への回答を行います。ご自身のアカウントで動くため、Clarie へのサインインもクレジットも不要です。
+
+<p>
+  <kbd><img src="../assets/agents/claude-code.svg" alt="" width="16" valign="middle" /> Claude Code</kbd> &nbsp;
+  <kbd><img src="../assets/agents/codex.svg" alt="" width="16" valign="middle" /> Codex</kbd>
+</p>
+
+MCP でほかのエージェントも連携でき、会議・決定事項・To-do を読んだり更新したりできます。
+
+<p>
+  <kbd><img src="../assets/agents/claude-desktop.svg" alt="" width="16" valign="middle" /> Claude Desktop</kbd> &nbsp;
+  <kbd><img src="../assets/agents/cursor.svg" alt="" width="16" valign="middle" /> Cursor</kbd> &nbsp;
+  <kbd><img src="../assets/agents/gemini.svg" alt="" width="16" valign="middle" /> Gemini CLI</kbd> &nbsp;
+  <kbd><img src="../assets/agents/windsurf.svg" alt="" width="16" valign="middle" /> Windsurf</kbd> &nbsp;
+  <kbd><img src="../assets/agents/kimi.svg" alt="" width="16" valign="middle" /> Kimi</kbd> &nbsp;
+  <kbd><img src="../assets/agents/workbuddy.svg" alt="" width="16" valign="middle" /> WorkBuddy</kbd> &nbsp;
+  <kbd><img src="../assets/agents/doubao.svg" alt="" width="16" valign="middle" /> Doubao</kbd> &nbsp;
+  <kbd><img src="../assets/agents/deepseek.svg" alt="" width="16" valign="middle" /> DeepSeek</kbd> &nbsp;
+  <kbd>+ MCP 対応のあらゆるアプリ</kbd>
+</p>
+
+---
+
 ## インストール
 
 - **macOS**:[Clarie.dmg をダウンロード](https://clarie.card0.app/download)。macOS 15 以降、Apple シリコン(M1 以降)が必要です。
 - **Windows**:[Clarie-Setup.exe をダウンロード](https://clarie.card0.app/download/windows)。Windows 10 / 11(64 ビット)、メモリ 8 GB が必要です。管理者権限は不要です。
 
-アプリ内で自動更新されます。サインインすると Clarie クラウドで翻訳と議事録を作成でき、無料プランで月に約 3 回の会議を処理できます。
+アプリ内で自動更新されます。Claude Code か Codex があれば、Clarie はサインインなしでそれを使います。ない場合は Clarie クラウドにサインインしてください。無料プランで月に約 3 回の会議を処理できます。
 
 ---
 
@@ -150,32 +175,13 @@ PowerShell 7、[uv](https://docs.astral.sh/uv/)、.NET SDK、Inno Setup 6 が必
 ./windows/package.ps1    # dist-win/Clarie-Setup.exe を作成
 ```
 
-### AI モデルの選択
-
-ソースからビルドした版も、リリース版と同じく Clarie クラウドにサインインできます。自分のモデルを使う場合(サインイン不要、クレジット消費なし)は、起動前に次を設定します。
-
-```bash
-# OpenAI 互換の任意のエンドポイント
-export MP_LLM_API_KEY=sk-...
-export MP_LLM_BASE_URL=https://api.openai.com/v1
-export MP_LLM_MODEL=gpt-4.1               # 翻訳、議事録、チャット
-export MP_LLM_FAST_MODEL=gpt-4.1-mini      # リアルタイム字幕(任意)
-export MP_LLM_VISION_MODEL=gpt-4.1         # 会議画面から話者を読み取る(任意)
-# export MP_LLM_EXTRA_BODY='{"top_p":0.9}'  # プロバイダー固有のオプション。各リクエストに追加(任意)
-
-# または Claude
-export ANTHROPIC_API_KEY=sk-ant-...
-
-./Clarie.app/Contents/MacOS/Clarie   # この方法で起動すると環境変数が引き継がれます
-```
-
-アーキテクチャ、すべての環境変数、各機能の仕組みは [開発者ノート(中国語)](../development.md) を参照してください。
+アーキテクチャと各機能の仕組みは [開発者ノート(中国語)](../development.md) を参照してください。
 
 ---
 
 ## プライバシー
 
-- Apple シリコンでは音声認識を Mac 上だけで完結できます。認識したテキストは、翻訳と議事録のために選んだ AI モデル(Clarie クラウド、自分のエンドポイント、Claude)へ送られます。
+- Apple シリコンでは音声認識を Mac 上だけで完結できます。認識したテキストは、翻訳と議事録のために選んだエージェント(ご自身の Claude Code、Codex、または Clarie クラウド)へ送られます。サインインしている場合、会議中のリアルタイム字幕の翻訳には Clarie クラウドを使います。
 - 録画、書き起こし、議事録はローカルの `~/MeetingPilot-Data` とアーカイブフォルダに保存されます。
 - 録画の前に、会社や参加者のルールで許可されているか確認してください。
 
