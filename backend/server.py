@@ -659,6 +659,8 @@ class H(http.server.BaseHTTPRequestHandler):
             # every route's "session" is a meeting id, never a path (/api/auth/session: the sign-in session object instead)
             if p != "/api/auth/session" and b.get("session") not in (None, "", chat.HOME) and not valid_sid(b["session"]):
                 return self.send_json({"error": "not found"}, 404)
+            if p in ("/api/reprocess", "/api/add_lang") and b.get("session") in S["export"]:
+                return self.send_json({"error": "BUSY"}, 409)          # its subtitles are being burned into a video right now
             if p in ("/api/start", "/api/import", "/api/reprocess") and core.CLOUD and not core.work_engine():
                 return self.send_json({"error": "SIGN_IN"}, 401)      # recording/processing needs the signed-in account, local keys or the user's own agent
             if p == "/api/start":
@@ -682,8 +684,6 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             if p in ("/api/reprocess", "/api/burn") and (core.read_meta(b.get("session")) or {}).get("sample"):
                 return self.send_json({"error": "E_SAMPLE_NO_RECORDING"}, 400)
-            if p in ("/api/reprocess", "/api/add_lang") and b.get("session") in S["export"]:
-                return self.send_json({"error": "BUSY"}, 409)          # its subtitles are being burned into a video right now
             if p == "/api/reprocess":
                 sid = b["session"]; m = core.read_meta(sid) or {}
                 sd = core.sdir(sid); raw = os.path.join(sd, "raw.mp4")
