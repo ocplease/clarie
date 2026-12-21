@@ -168,7 +168,7 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 `./package.sh` 生成 `dist/Clarie.dmg` 和应用内更新文件(`dist/updates/`),`./publish.sh` 把 Mac 和 Windows 两个版本一起上传到 R2(存储桶 `R2_BUCKET`,默认 `clarie-downloads`,需要 `CLOUDFLARE_ACCOUNT_ID` 和 wrangler 登录或 `CLOUDFLARE_API_TOKEN`;两个都就绪才开始上传,`./publish.sh mac` / `./publish.sh windows` 只发一个),之后已安装的 Clarie 会在左下角用户信息右侧显示「更新」按钮(启动 20 秒后、每 2 小时、以及窗口每次回到前台时(最多 15 分钟一次)检查 `https://clarie.card0.app/updates/latest.json`;请求带 `from=<当前版本号>&os=win|mac`,站点 Worker 的请求日志里能看到各版本有没有来检查)。设置 → 数据 → 版本 显示当前版本号、上次检查的结果或失败原因,并有「检查更新」按钮。
 - **热更新**(大多数版本):只改了 `backend/`、`web/`、`config/` 时,下载约几百 KB 的补丁解压到 `~/Library/Application Support/Clarie/patch`,应用重启后端并刷新页面,几秒完成;不改动 .app,签名和已授予的权限都不受影响。
 - **完整更新**:改了 Swift 外壳/辅助程序、`build.sh` 里的 Info.plist 或 Python 依赖时(由 `version.json` 里的 `shell` 指纹判断),下载新的 `Clarie.app`(zip)并校验,点「重启」后替换原应用并重新打开;ad-hoc 签名下 macOS 可能要求重新授权屏幕录制。不在可写位置运行(例如直接从 dmg 打开)时改为打开下载页。
-- 版本号 = `config/build-offset` + 提交数(`git rev-list --count HEAD`,可用 `BUILD=` 覆盖;开源时历史从 1 重新开始,offset 200 让版本号接着之前的 193 往上走),每次发布必须递增;发布前先提交代码。`NOTES="…"` 设置更新说明。
+- 版本号 = `config/build-offset` + 提交数(`git rev-list --count HEAD`,可用 `BUILD=` 覆盖;开源时历史从 1 重新开始,offset 400 让版本号高过之前发布过的版本:Mac 193、Windows 397),每次发布必须递增;发布前先提交代码。`NOTES="…"` 设置更新说明。
 - `publish.sh` 的保护:`dist/` 的版本号必须等于当前提交的版本号(否则请重新运行 `./package.sh`);不发布比线上 `latest*.json` 更旧的版本(`FORCE=1` 允许回滚);每个文件上传失败时重试 4 次,仍失败就停止且不上传 `latest*.json`,再运行一次即可补完。
 - **公司网络**:后端(Python)自己读不到 `latest*.json` 时(代理用 PAC 脚本配置、代理要 Windows 域账号认证(HTTP 407)、Zscaler 只放行浏览器),界面改用内置浏览器(WebView2 / WKWebView,和浏览器一样走系统代理和认证)去读,交给后端(`/api/update` 的 `manifest`);下载被挡住时也由界面下载文件交给后端(`/api/update/file`)。后端只接受清单所在目录下的文件,并逐个核对 sha256。为此站点对 `/updates/*` 返回 `Access-Control-Allow-Origin: *`。
 - 录制或处理会议时不会安装更新。开发构建(仓库里的 Clarie.app)不检查更新。
