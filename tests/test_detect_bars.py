@@ -11,11 +11,15 @@ import detect
 detect.active = lambda: True
 detect.enabled = lambda: True
 detect.cal_enabled = lambda: False
+SAVED = {}                                   # "Not now" backoff state, instead of settings.json
+detect.load_snoozes = lambda: dict(SAVED)
+detect.save_snoozes = lambda s: (SAVED.clear(), SAVED.update(s))
 APP = "feishu.exe" if detect.core.IS_WIN else "com.bytedance.macos.feishu"
 WIN = [{"id": 1, "bundle": APP, "title": "飞书会议"}]
 
 
-def make(windows=WIN, start_ok=True):
+def make(windows=WIN, start_ok=True, keep_saved=False):
+    if not keep_saved: SAVED.clear()
     S = {"sid": None, "stopping": None}
     log = []
 
@@ -86,8 +90,61 @@ def test_not_now_lasts_until_the_app_releases_the_mic():
     d.on_click("start", "secondary")
     for _ in range(5): d.evaluate()
     assert shows(log, "start") == 1
-    mic(d, on=False); mic(d, on=True); d.evaluate()         # the next call
+    mic(d, on=False); d.off_mic[APP] -= detect.RELEASE_GRACE + 1
+    mic(d, on=True); d.evaluate()                           # the next call
     assert shows(log, "start") == 2
+
+
+def left_mic_for(d, secs, app=APP):
+    mic(d, on=False) if app == APP else d.on_event({"ev": "mic", "apps": []})
+    d.off_mic[app] -= secs
+
+
+def test_not_now_survives_a_short_mic_gap():
+    d, S, log = make(); d.evaluate()
+    d.on_click("start", "secondary")
+    for gap in (2, 30, detect.RELEASE_GRACE - 5):          # mute/unmute, a headset switch, the call's audio restarting
+        left_mic_for(d, gap); d.evaluate(); mic(d, on=True)
+        for _ in range(3): d.evaluate()
+    assert shows(log, "start") == 1
+
+
+def test_start_bar_stays_up_through_a_short_mic_gap():
+    d, S, log = make(); d.evaluate()
+    mic(d, on=False); d.evaluate()
+    assert d.prompt and d.prompt["tag"] == "start"
+    d.off_mic[APP] -= detect.BLIP + 1; d.evaluate()
+    assert d.prompt is None
+
+
+def test_repeated_not_now_backs_off():
+    d, S, log = make(); d.evaluate()
+    d.on_click("start", "secondary")                        # 1st: this call only
+    left_mic_for(d, detect.RELEASE_GRACE + 1); mic(d, on=True); d.evaluate()
+    assert shows(log, "start") == 2
+    d.on_click("start", "timeout")                          # 2nd (ignored): an hour
+    left_mic_for(d, detect.RELEASE_GRACE + 1); mic(d, on=True); d.evaluate()
+    assert shows(log, "start") == 2
+    assert d.snoozed[APP] - time.time() > 3500
+
+
+def test_backoff_survives_a_restart():
+    d, S, log = make(); d.evaluate()
+    d.on_click("start", "secondary")
+    left_mic_for(d, detect.RELEASE_GRACE + 1); mic(d, on=True); d.evaluate()
+    d.on_click("start", "secondary")                        # quiet for an hour now
+    d2, S2, log2 = make(keep_saved=True); d2.evaluate()     # Clarie restarted (or hot-patched) during the call
+    assert shows(log2, "start") == 0
+    d2.on_click("start", "secondary")                       # no bar, nothing counted
+    assert SAVED[APP]["n"] == 2
+
+
+def test_not_now_clicked_as_the_bar_goes_away_still_counts():
+    d, S, log = make(); d.evaluate()
+    d.hide()                                                # the bar went away just before the click arrived
+    d.on_click("start", "secondary")
+    mic(d, on=True); d.evaluate()
+    assert shows(log, "start") == 1 and SAVED[APP]["n"] == 1
 
 
 def test_unanswered_start_bar_times_out_like_not_now():
@@ -161,7 +218,9 @@ def test_other_app_asks_during_a_calendar_meeting():
 
 def test_voice_message_does_not_ask_a_call_does():
     assert not asks(CHAT, 8)
-    assert asks(CHAT, detect.CHAT_AFTER + 1)
+    assert not asks(CHAT, 55)                                # a long voice message, voice typing: no call window
+    assert asks(CHAT, detect.CHAT_AFTER + 1, windows=[{"id": 3, "bundle": CHAT, "title": "语音通话"}])
+    assert asks(CHAT, detect.VOICE_MAX + 1)                  # longer than any voice message: a call
 
 
 def test_browser_asks_only_with_a_meeting_tab():
