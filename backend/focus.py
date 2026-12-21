@@ -333,7 +333,7 @@ def ensure(notify=None):
     the work is running. notify(event) is told when there is something new to show (the home page then reloads its to-dos and
     calls this again: it must find nothing left to do, or it would go round)."""
     import secretary                          # it builds on this module
-    if not core.llm_mode(): return False
+    if not core.work_engine(): return False
     with _rl:
         if RUN["on"]: return True
         if time.time() - RUN["fail_at"] < RETRY_AFTER: return False

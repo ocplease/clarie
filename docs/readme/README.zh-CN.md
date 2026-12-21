@@ -118,12 +118,37 @@
 
 ---
 
+## 支持的智能体
+
+直接用你电脑上的智能体,用你自己的账户,不扣额度。
+
+<p>
+  <kbd><img src="../assets/agents/claude-code.svg" alt="" width="16" valign="middle" /> Claude Code</kbd> &nbsp;
+  <kbd><img src="../assets/agents/codex.svg" alt="" width="16" valign="middle" /> Codex</kbd>
+</p>
+
+也可以通过 MCP 连接:
+
+<p>
+  <kbd><img src="../assets/agents/claude-desktop.svg" alt="" width="16" valign="middle" /> Claude Desktop</kbd> &nbsp;
+  <kbd><img src="../assets/agents/cursor.svg" alt="" width="16" valign="middle" /> Cursor</kbd> &nbsp;
+  <kbd><img src="../assets/agents/gemini.svg" alt="" width="16" valign="middle" /> Gemini CLI</kbd> &nbsp;
+  <kbd><img src="../assets/agents/windsurf.svg" alt="" width="16" valign="middle" /> Windsurf</kbd> &nbsp;
+  <kbd><img src="../assets/agents/kimi.svg" alt="" width="16" valign="middle" /> Kimi</kbd> &nbsp;
+  <kbd><img src="../assets/agents/workbuddy.svg" alt="" width="16" valign="middle" /> WorkBuddy</kbd> &nbsp;
+  <kbd><img src="../assets/agents/doubao.svg" alt="" width="16" valign="middle" /> 豆包</kbd> &nbsp;
+  <kbd><img src="../assets/agents/deepseek.svg" alt="" width="16" valign="middle" /> DeepSeek</kbd> &nbsp;
+  <kbd>+ 任意支持 MCP 的应用</kbd>
+</p>
+
+---
+
 ## 安装
 
 - **macOS**:[下载 Clarie.dmg](https://clarie.card0.app/download)。需要 macOS 15+、Apple 芯片(M1 及以上)。
 - **Windows**:[下载 Clarie-Setup.exe](https://clarie.card0.app/download/windows)。需要 Windows 10 / 11(64 位)、8 GB 内存,不需要管理员权限。
 
-应用内自动更新。登录后用 Clarie 云端完成翻译和纪要,免费方案每月约可处理 3 场会议。
+应用内自动更新。有 Claude Code 或 Codex 就不用登录;否则登录 Clarie 云端(免费方案每月约 3 场会议)。
 
 ---
 
@@ -150,32 +175,13 @@ open Clarie.app
 ./windows/package.ps1    # 生成 dist-win/Clarie-Setup.exe
 ```
 
-### 选择 AI 模型
-
-源码构建的版本和正式版一样可以登录 Clarie 云端。想用自己的模型(不登录、不扣额度),启动前设置:
-
-```bash
-# 任意 OpenAI 兼容接口
-export MP_LLM_API_KEY=sk-...
-export MP_LLM_BASE_URL=https://api.openai.com/v1
-export MP_LLM_MODEL=gpt-4.1               # 翻译、纪要、对话
-export MP_LLM_FAST_MODEL=gpt-4.1-mini      # 实时字幕(可选)
-export MP_LLM_VISION_MODEL=gpt-4.1         # 从会议画面识别说话人(可选)
-# export MP_LLM_EXTRA_BODY='{"top_p":0.9}'  # 供应商特有参数,合并进每个请求(可选)
-
-# 或者用 Claude
-export ANTHROPIC_API_KEY=sk-ant-...
-
-./Clarie.app/Contents/MacOS/Clarie   # 这样启动,应用会继承当前环境变量
-```
-
-架构、全部环境变量和各功能的实现见 [开发者笔记](../development.md)。
+架构和各功能的实现见 [开发者笔记](../development.md)。
 
 ---
 
 ## 隐私
 
-- 在 Apple 芯片上,语音识别可以完全在本机完成。识别出的文字会发送给你选择的 AI 模型(Clarie 云端、你自己的接口或 Claude)用于翻译和纪要。
+- 在 Apple 芯片上,语音识别可以完全在本机完成。识别出的文字会发送给你选的智能体(Claude Code、Codex 或 Clarie 云端)用于翻译和纪要。
 - 录像、逐字稿和纪要保存在本机 `~/MeetingPilot-Data` 和你的归档文件夹。
 - 录制前请确认符合公司和与会者的规定。
 

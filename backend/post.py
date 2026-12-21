@@ -10,7 +10,7 @@ finished meeting without transcribing it again."""
 import argparse, json, os, re, subprocess, sys, time, shutil, datetime, threading
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-import core, dates, speakers, todo_sync, notes
+import core, dates, speakers, todo_sync, notes, localagent
 import todos as TD
 from core import emit, log, mmss
 
@@ -122,8 +122,8 @@ if args.add_lang:      # ---------------------------------------------- add a la
     BASE = META0.get("base_lang") or "zh"                       # older meetings wrote their first minutes in Chinese
     ORIG = META0.get("orig_lang") or core.orig_lang(rows, META0.get("lang") or BASE)
     free = core.free_lang(L, ORIG)
-    if not core.llm_mode(): fail("SIGN_IN")
-    if not free and core.llm_mode() == "cloud" and (core.cloud_credits() or 0) < core.TRANSLATION_COST: fail("INSUFFICIENT_CREDITS")
+    if not core.work_engine(): fail("SIGN_IN")
+    if not free and core.paid_work() and (core.cloud_credits() or 0) < core.TRANSLATION_COST: fail("INSUFFICIENT_CREDITS")
     # The minutes (what the page shows first, streamed as they're written) and the subtitles are translated at the same
     # time: one request for the minutes, the subtitle batches share the other slots. One after the other, the minutes
     # only started once every subtitle batch was done (~35 s into a 26-minute meeting).
@@ -379,10 +379,14 @@ if args.burn_only:      # "Export with subtitles": a copy with burned-in subtitl
 
 
 # ------------------------------------------------------------------ 1b. fail fast if the LLM is unusable
-if not core.llm_mode():
+# (Clarie's model, or the user's own agent when it does the work: core.work_engine; not signed in to it is reported as such)
+if not core.work_engine():
     fail("请先登录(左下角),然后点「重新处理」")
+log("AI work by:", core.work_engine())
 try:
     core.llm("Reply with OK.", "ping", model=core.POST_MODEL, max_tokens=8, effort="low", retries=1)
+except localagent.AgentLogin as e:
+    fail(str(e))
 except core.CreditError:
     fail("INSUFFICIENT_CREDITS: 额度不足,请在「升级」里选择 Pro / Max 方案后点「重新处理」。录制/导入的文件已保留。")
 except core.AuthExpired as e:
@@ -526,7 +530,7 @@ except Exception as e:
     log("credit check failed:", e)
     fail("NET_CREDITS_KEPT")
 
-if not core.llm_mode(): fail("请先登录(左下角),然后点「重新处理」")
+if not core.work_engine(): fail("请先登录(左下角),然后点「重新处理」")
 ME = TD.profile()
 
 # ------------------------------------------------------------------ 2c. who is in the meeting and who spoke: screenshots of the meeting window

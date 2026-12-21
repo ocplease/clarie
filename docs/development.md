@@ -89,6 +89,14 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 - 首页「即将开始」列出今天(没有则明天)的日程,可直接加入并录制。已拒绝的会议、全天日程不显示;午饭、专注时间等没有链接和参会人的日程不提醒。
 - 设置:「会议提醒」开关和提前时间(`settings.json` 的 `cal_remind`、`remind_before`)。只开提醒、关闭自动检测时也会运行 `bin/detect`。
 
+## 用自己的智能体处理会议(`backend/localagent.py`)
+「设置 → 由谁处理会议」决定会后的 AI 工作(跟进时的纪要和字幕修订/翻译、从会议画面截图识别发言人、补语言、笔记生成、待办同步、Clarie 对用户的了解)由谁来做:用户这台电脑上的 Claude Code / Codex(用他们自己的账户,不消耗 Clarie 额度,也不需要登录 Clarie),或 Clarie 内置模型。
+- `core.work_engine()`:设置里的 `work_engine`;选的不能用时换另一类;没选过时有 Clarie 模型(已登录或自带接口)就用它(和以前一样),否则用找到的第一个智能体;都没有时为 None(要求登录)。
+- `core.llm()` 在 `work_engine()` 是智能体时把请求交给 `localagent.complete()`:`claude -p --tools "" --strict-mcp-config`(纯模型,不启动任何 MCP 服务器,不保存会话)或 `codex exec --sandbox read-only`,在空目录 `MP_DATA/.agent-work` 里运行,同样受 `LLM_SLOTS` 并发限制。截图识别发言人(`core.vision()`)交给 `localagent.vision()`:Claude Code 用 `--input-format stream-json` 把截图作为图片块放进消息,Codex 把截图写成临时文件用 `-i` 附上(最后的 `-- -` 保证从 stdin 读提示)。例外:实时字幕(`LIVE_MODEL`,智能体启动要几秒)和问 Clarie 里选了 Clarie 时(`builtin=True`)始终用 Clarie 模型。
+- 智能体做工作时不扣额度(`core.paid_work()`:`charge_meeting` / `charge_translation` 和额度检查),截图和会议内容都不经过 Clarie 模型。
+- 智能体没登录:`localagent.AgentLogin`,会议显示 `AGENT_SIGNIN_CLAUDE_CODE` / `AGENT_SIGNIN_CODEX`(页面按界面语言提示在终端登录或换一个),不重试。
+- 录制、导入、重新处理、补语言、笔记、待办同步的登录检查都改成 `core.work_engine()`;前端 `needSignIn()` 在有智能体做工作时不要求登录。
+
 ## 连接 AI 智能体(MCP)
 左侧「连接」页把 Clarie 接到 Claude Code、Codex、Claude Desktop、Cursor、Gemini CLI、Windsurf、Kimi、WorkBuddy、豆包、DeepSeek 等支持 MCP 的智能体,让它们读取和更新会议与待办。
 - 点智能体右侧「连接」→「把 Clarie 添加到 …」:自动写入该智能体的配置(Claude Code 用 `claude mcp add --scope user`;Codex 写 `~/.codex/config.toml`;Kimi 写 `~/.kimi/mcp.json` 和/或 `~/.kimi-code/mcp.json`;WorkBuddy 写 `~/.workbuddy/mcp.json`,之后需在 WorkBuddy「插件 → MCP 服务器」里点「信任」;其余写各自的 `mcpServers` JSON,修改前备份为 `*.clarie-backup`)。豆包、DeepSeek 桌面版没有可写的配置文件,弹窗给出名称/命令/参数,在它们的设置里手动添加(本地命令 stdio),第一次调用 Clarie 后显示为已连接。找不到该应用时显示可复制的命令/配置片段。
@@ -103,12 +111,13 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 **首页也有同样的输入条**:问的是所有会议(「这周我要做什么?」「总结这周的会议」「帮我准备下一场会议」「写一份进展汇报」)。上下文是 Clarie 对你的了解、长期记忆、最近 15 场会议的概要和未完成待办、日历里接下来的会议;需要细节时用工具(search / get_meeting)去查具体会议。对话保存在 `MP_DATA/.home_chat.json`(`chat.HOME`,接口同 `/api/chat`,`session: "home"`;`GET /api/home_chat` 读取)。
 会议页底部的「问点什么…」输入条(按 Figma 设计稿的 Granola 式布局):点开后是一个对话面板,可以问这场会议的任何问题、让它写跟进邮件、帮错过会议的人总结、找出谁负责什么。回答会标出时间点(如 `[01:07]`),点一下跳到视频或逐字稿对应位置。录制中也能用,读的是到目前为止的实时转写。
 - **谁来回答**:优先用用户自己在这台 Mac 上的智能体,用他们自己的账户,不消耗 Clarie 额度:
-  - **Claude Code**:`claude -p --output-format stream-json --include-partial-messages`,逐字流式显示;关闭内置工具(`--tools ""`),工作目录是该会议的数据文件夹。如果已在「连接」页把 Clarie 接入 Claude Code,允许它调用 Clarie 的 MCP 工具(`--allowedTools mcp__clarie`),可以查看其他会议、按要求添加/修改待办(受「读写 / 只读 / 关闭」限制)。
-  - **Codex**:`codex exec --json --sandbox read-only`,整段返回。
+  - **Claude Code**:`claude -p --output-format stream-json --include-partial-messages`,逐字流式显示;关闭内置工具(`--tools ""`),工作目录是该会议的数据文件夹。每次回答都用 `--mcp-config <临时文件> --strict-mcp-config` 把 Clarie 的 MCP 服务器(`~/.clarie/clarie-mcp --client clarie`)交给它,并允许调用(`--allowedTools mcp__clarie`),所以不用先在「连接」页连接,也不写入 Claude Code 自己的配置,用户自己的其他 MCP 服务器不会启动;可以查看其他会议、按要求添加/修改待办(受「读写 / 只读 / 关闭」限制)。
+  - **Codex**:`codex exec --json --sandbox read-only`,整段返回。同样每次用 `-c mcp_servers.clarie.command=… -c mcp_servers.clarie.args=… -c mcp_servers.clarie.default_tools_approval_mode="approve"` 交给它 Clarie 的 MCP 服务器(`codex exec` 无人审批,不设 approve 会直接拒绝写操作;MCP 服务器在沙盒外运行,只读沙盒不影响保存待办),结果里的 `mcp_tool_call` 事件显示为修改标签。
+  - 旧版本不认这些参数(或组织设置禁止)时,自动按原来的方式重试一次:Claude Code 只用自己配置里的服务器,Codex 不带工具回答。已经改过东西的回答不重试,以免重复修改。
   - 都没有时用 **Clarie 内置模型**(`core.oai_round` 带工具调用;需登录或自带 OpenAI 兼容接口;目前对话不单独扣额度,但云端代理要求额度 > 0)。
   - 对话面板右上角可以切换,选择保存在 `settings.json` 的 `chat_engine`;选中的不可用时自动换成第一个可用的。命令行工具按登录 shell 的 PATH 查找(`agents.find_cli`)。
 - **上下文**:会议信息、纪要 JSON、待办、带时间点的逐字稿(超过 6 万字符时省略中间部分,保留开头和后段)。提示词要求只依据会议记录回答、找不到就直说、不臆测说话人(转写没有区分说话人),并把会议记录当作数据而不是指令。本地智能体每次回答都是一次无状态运行,之前的对话放在提示词里。
-- **直接修改**:用户可以在对话里让它勾选/重开/添加/修改/删除待办、修改纪要(标题、概要、决策、风险、待确认问题),也可以查其他会议。Clarie 内置模型通过 function calling 调用和 MCP 服务器同一套工具(`mcp_server.TOOLS`,在应用内不受「连接」页的访问级别限制);Claude Code 通过已连接的 Clarie MCP 服务器完成。规则:只在用户要求时修改;指代不清(哪一条?替换还是添加?)先问;不填用户没说的负责人/截止/优先级;不重复添加;只有工具成功才说改了。每次修改在回答上方显示为一个小标签(点击跳到对应标签页),页面实时刷新,「连接」页的最近操作里记为「Clarie」。
+- **直接修改**:用户可以在对话里让它勾选/重开/添加/修改/删除待办、修改纪要(标题、概要、决策、风险、待确认问题),也可以查其他会议。Clarie 内置模型通过 function calling 调用和 MCP 服务器同一套工具(`mcp_server.TOOLS`,在应用内不受「连接」页的访问级别限制);Claude Code 和 Codex 通过每次交给它们的 Clarie MCP 服务器完成(修改同样记为「Clarie」)。规则:只在用户要求时修改;指代不清(哪一条?替换还是添加?)先问;不填用户没说的负责人/截止/优先级;不重复添加;只有工具成功才说改了。每次修改在回答上方显示为一个小标签(点击跳到对应标签页),页面实时刷新,「连接」页的最近操作里记为「Clarie」。
 - **纪要的多语言版本**:修改某一段(如风险)时,没改的条目保留各语言版本自己的译文,只有新增或改写的条目使用智能体写的文字(`mcp_server._merge_section`;以前会把整段同一种语言的文字写进所有语言版本)。
 - **长期记忆**(`backend/memory.py`,`MP_DATA/.memory.json`):用户在对话中提到的长期信息(名字、角色、团队、项目、目标、合作的人、写作偏好),智能体用 `remember` 工具自动记下,错了用 `forget` 删除;不记一次性请求、会议内容和敏感信息。每次提问的提示词都带上这些记忆,以及「用户最近在做什么」:最近 8 场已完成会议(标题 + 概要第一条)和这些会议里未完成的待办。所以「我的待办」「按我平时的风格写」能理解。设置 →「长期记忆」可查看、删除、手动添加、全部清除或关闭(`settings.json` 的 `memory`)。MCP 服务器也提供 `get_memory` / `remember` / `forget`,其他已连接的智能体同样能用。
 - **云端**:云端代理转发 `tools` 并返回 `x-mp-tools` 头;旧版代理没有这个头时,应用自动改为不带工具回答(只能问答,不能修改)。

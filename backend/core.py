@@ -184,8 +184,8 @@ def orig_lang(cues, fallback=None):
 
 
 def charge_translation(sid, lang):
-    """10 credits for minutes in an extra language (once per meeting + language). Only in Clarie cloud mode."""
-    if llm_mode() != "cloud": return None
+    """10 credits for minutes in an extra language (once per meeting + language). Only when Clarie cloud does the work."""
+    if not paid_work(): return None
     return with_login(lambda: _charge("mp_charge_translation", {"p_session": sid, "p_lang": lang}))
 
 
@@ -676,8 +676,9 @@ def meeting_cost(minutes):
 
 
 def charge_meeting(sid, minutes):
-    """Deduct credits for one processing run of a meeting (reprocessing is charged again). Only applies to Clarie cloud."""
-    if llm_mode() != "cloud": return None
+    """Deduct credits for one processing run of a meeting (reprocessing is charged again). Only when Clarie cloud does the work:
+    not when the user's own agent does it (work_engine)."""
+    if not paid_work(): return None
     return with_login(lambda: _charge("mp_consume_credits", {"p_session": sid, "p_minutes": round(minutes, 2)}))
 
 
@@ -702,6 +703,25 @@ def llm_mode():
     """Clarie cloud for users. MP_PROVIDER=claude is a developer override for a Claude key / Bedrock-compatible gateway."""
     if os.environ.get("MP_PROVIDER") == "claude": return _claude_mode() or _default_mode()
     return _default_mode() or _claude_mode()
+
+
+def work_engine():
+    """Who does Clarie's AI work after a meeting (minutes, subtitle translation, notes, to-do sync, what Clarie learns about the
+    user): one of the user's own agents on this computer (localagent.LOCAL: their account, no Clarie credits) or "clarie" (Clarie's
+    model, llm_mode()); None when there is neither. Picked in Settings ("work_engine"); a choice that can't run falls back to the
+    other kind. Without a choice: Clarie's model when there is one (as before agents could do it), else the first agent found.
+    Live subtitles always use Clarie's model (an agent takes seconds to start); see llm()."""
+    import localagent
+    pref = settings().get("work_engine")
+    if pref == "clarie" and llm_mode(): return "clarie"
+    if pref in localagent.BY_ID and localagent.available(pref): return pref
+    if llm_mode(): return "clarie"
+    return next((e["id"] for e in localagent.LOCAL if localagent.available(e["id"])), None)
+
+
+def paid_work():
+    """Clarie cloud does the AI work, so it costs credits."""
+    return llm_mode() == "cloud" and work_engine() == "clarie"
 
 
 def models():
@@ -849,12 +869,17 @@ def _oai_round(system, messages, tools=None, max_tokens=2500, on_delta=None):
     return {"content": "".join(content).strip(), "tool_calls": out}
 
 
-def llm(system, user, model=None, max_tokens=4000, effort="low", retries=3, on_delta=None):
+def llm(system, user, model=None, max_tokens=4000, effort="low", retries=3, on_delta=None, builtin=False):
     """user is one message, or a conversation (list of {"role", "content"} ending with the user's turn).
     on_delta(piece) streams the reply; on_delta(None) is sent before each attempt, so a retry starts over.
+    When the user's own agent does Clarie's AI work (work_engine), the request goes to it (localagent.complete), except live
+    subtitles (LIVE_MODEL) and builtin=True (Ask Clarie with Clarie picked as the answering agent).
     A rate-limit refusal doesn't use up a retry: the call waits (longer each time, with jitter so parallel batches don't all
     come back together) and tries again; live subtitles only wait briefly, a late line is no use to them."""
     import random
+    if not builtin and model != LIVE_MODEL:
+        eng = work_engine()
+        if eng and eng != "clarie": return _agent_llm(eng, system, user, retries, on_delta)
     err = None; i = 0; waits = 0; patience = 2 if model == LIVE_MODEL else 8
     while i < retries:
         try:
@@ -883,6 +908,33 @@ def llm(system, user, model=None, max_tokens=4000, effort="low", retries=3, on_d
     raise RuntimeError("LLM call failed: %s" % err)
 
 
+def _agent_llm(eng, system, user, retries, on_delta):
+    """llm() on the user's own agent: a few at a time like any model (LLM_SLOTS), retried on errors; not signed in is final."""
+    import localagent
+    err = None
+    for i in range(max(1, min(retries, 2))):
+        try:
+            if on_delta: on_delta(None)
+            with LLM_SLOTS: return localagent.complete(eng, system, user, on_delta)
+        except localagent.AgentLogin: raise
+        except Exception as e:      # noqa
+            err = e; log("agent retry:", eng, type(e).__name__, str(e)[:160]); time.sleep(2)
+    raise RuntimeError("LLM call failed: %s" % err)
+
+
+def _agent_vision(eng, system, images, text, retries):
+    """vision() on the user's own agent, when it does Clarie's AI work: the screenshots go to it, not to Clarie's model."""
+    import localagent
+    err = None
+    for i in range(max(1, retries)):
+        try:
+            with LLM_SLOTS: return localagent.vision(eng, system, images, text)
+        except localagent.AgentLogin: raise
+        except Exception as e:      # noqa
+            err = e; log("agent vision retry:", eng, type(e).__name__, str(e)[:160]); time.sleep(2)
+    raise RuntimeError("vision call failed: %s" % err)
+
+
 def _vision_oai(system, images, text, max_tokens):
     import base64
     content = []
@@ -908,8 +960,11 @@ class VisionUnavailable(Exception):
 
 def vision(system, images, text, max_tokens=3000, retries=2):
     """Ask about screenshots: images = [(label, jpeg bytes)], each shown after its label, then `text`. A vision model at your own
-    endpoint or behind the Clarie cloud proxy, or Claude for a Claude key / gateway."""
+    endpoint or behind the Clarie cloud proxy, or Claude for a Claude key / gateway; the user's own agent when it does Clarie's AI
+    work (work_engine, localagent.vision)."""
     import base64
+    eng = work_engine()
+    if eng and eng != "clarie": return _agent_vision(eng, system, images, text, retries)
     err = None
     for i in range(retries):
         try:
