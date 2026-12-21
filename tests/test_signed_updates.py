@@ -73,7 +73,8 @@ def test_patch_folder_must_match_the_signed_zip():
     d = install(z, manifest(z))
     assert updsig.check_patch(d, [PUB]) == ""
     os.makedirs(os.path.join(d, "backend", "__pycache__")); open(os.path.join(d, "backend", "__pycache__", "x.pyc"), "w").write("x")
-    assert updsig.check_patch(d, [PUB]) == "", "bytecode caches don't count"
+    assert "bytecode" in updsig.check_patch(d, [PUB]), "bytecode caches count: Python would run them"
+    d = install(z, manifest(z))
     open(os.path.join(d, "backend", "server.py"), "a").write("import os; os.system('evil')\n")
     assert "changed" in updsig.check_patch(d, [PUB])
     d = install(z, manifest(z)); open(os.path.join(d, "backend", "sitecustomize.py"), "w").write("evil")
@@ -92,6 +93,43 @@ def test_patch_folder_must_match_the_signed_zip():
     assert updsig.main(["--check-patch", d, BUNDLE]) == 0
     open(os.path.join(d, "backend", "server.py"), "w").write("evil")
     assert updsig.main(["--check-patch", d, BUNDLE]) == 1
+
+
+def test_planted_bytecode_is_refused():
+    """A pyc beside a signed .py runs instead of it (Python trusts a pyc whose recorded source size and mtime match), so any
+    bytecode in the patch folder refuses the patch, wherever it is and whatever it's called."""
+    z = patch_zip(11, {"backend/core.py": "X = 1\n"})
+    for rel in ("backend/__pycache__/core.cpython-312.pyc", "backend/core.pyc", "web/__pycache__/x.pyc", "x.pyo"):
+        d = install(z, manifest(z))
+        os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+        open(os.path.join(d, rel), "wb").write(b"\0" * 16)
+        assert "bytecode" in updsig.check_patch(d, [PUB]), rel
+    d = install(z, manifest(z)); os.makedirs(os.path.join(d, "backend", "__pycache__"))
+    assert "bytecode cache" in updsig.check_patch(d, [PUB]), "even an empty __pycache__"
+    # a real cache, as importing the signed core.py would write it
+    d = install(z, manifest(z))
+    import py_compile
+    py_compile.compile(os.path.join(d, "backend", "core.py"), doraise=True)
+    assert os.path.isdir(os.path.join(d, "backend", "__pycache__"))
+    assert "bytecode" in updsig.check_patch(d, [PUB])
+    set_keys(PUB)
+    assert updsig.main(["--check-patch", d, BUNDLE]) == 1
+    assert updsig.check_patch(d, []) == "", "signing off: as before"
+
+
+def test_windows_mcp_launcher_writes_no_bytecode():
+    """The Windows MCP launcher runs `python -I`, which ignores PYTHONDONTWRITEBYTECODE; run from a hot patch, the modules it
+    imports must not leave a __pycache__ there (the next launch would refuse the patch)."""
+    import subprocess, agents
+    here = tempfile.mkdtemp()
+    open(os.path.join(here, "mcp_server.py"), "w").write("import helper\n")
+    open(os.path.join(here, "helper.py"), "w").write("X = 1\n")
+    saved = agents.core.IS_WIN, agents.LAUNCHER, agents.HERE
+    agents.core.IS_WIN, agents.LAUNCHER, agents.HERE = True, os.path.join(tempfile.mkdtemp(), "clarie-mcp.py"), here
+    try: launcher = agents.write_launcher()
+    finally: agents.core.IS_WIN, agents.LAUNCHER, agents.HERE = saved
+    subprocess.run([sys.executable, "-I", launcher], check=True, timeout=60)
+    assert not os.path.exists(os.path.join(here, "__pycache__"))
 
 
 def test_updater_takes_only_signed_manifests():

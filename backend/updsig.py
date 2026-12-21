@@ -4,8 +4,10 @@ Why: a hot patch is Python and HTML that runs inside Clarie with its screen-reco
 (~/Library/Application Support/Clarie/patch, %LOCALAPPDATA%\\Clarie\\patch) is writable by any program the user runs, and the
 manifest's sha256 values only prove a file matches a manifest from the same server. So:
 
-- package.sh / windows/package.ps1 sign the manifest (latest.json, latest-windows.json) with the release key: "sig" is the
-  signature of the manifest's canonical JSON without "sig". The manifest lists each file's sha256, so it covers the files.
+- publish.sh (and .github/workflows/publish-windows.yml, which runs it on CI for Windows) signs the manifest (latest.json,
+  latest-windows.json) with the release key just before upload: "sig" is the signature of the manifest's canonical JSON
+  without "sig". The manifest lists each file's sha256, so it covers the files. package.sh / windows/package.ps1 only write
+  the unsigned manifest.
 - updater.py takes a manifest only with a valid signature, and after unpacking a patch keeps the signed manifest and the zip
   next to it (patch/.signed/).
 - Before running a hot patch, the app shell runs THIS FILE FROM THE BUNDLE (never the patch's copy) with --check-patch: the
@@ -16,7 +18,8 @@ The public keys come from config/update-keys.txt in the bundle (the signed .app 
 While that file lists no key, signing is off and everything works as before; once a key is listed, unsigned updates are refused.
 
 Release key: python3 backend/updsig.py genkey <file> writes a new private key (keep it secret, out of the repository) and prints
-the public key for config/update-keys.txt. package.sh and package.ps1 sign with the key file named by UPDATE_SIGNING_KEY.
+the public key for config/update-keys.txt. publish.sh signs with the key file named by UPDATE_SIGNING_KEY; publish-windows.yml
+writes the UPDATE_SIGNING_KEY repository secret (the key file's content) to a temp file and passes that.
 
 Ed25519 here is the RFC 8032 reference algorithm in pure Python (the bundled Python has no crypto package). Verifying takes a few
 milliseconds; signing (release machines only) is not constant-time, which doesn't matter for an offline key."""
@@ -185,10 +188,15 @@ def check_patch(patch_dir, keys):
     for root, dirs, files in os.walk(patch_dir):
         rel_root = os.path.relpath(root, patch_dir)
         if rel_root == SIGNED or rel_root.startswith(SIGNED + os.sep): dirs[:] = []; continue
-        dirs[:] = [d for d in dirs if d != "__pycache__" and not (rel_root == "." and d == SIGNED)]
+        dirs[:] = [d for d in dirs if not (rel_root == "." and d == SIGNED)]
+        # Python would run a planted __pycache__/x.cpython-3xx.pyc in place of the signed x.py (a pyc whose recorded source
+        # size and mtime match is used without reading the source). Nothing legitimate writes bytecode here: the release zips
+        # leave it out and the shells run the backend with PYTHONDONTWRITEBYTECODE. So any bytecode refuses the patch.
+        for d in dirs:
+            if d == "__pycache__": return f"bytecode cache in the patch: {os.path.join(root, d)}"
         for f in files:
-            if f.endswith(".pyc"): continue
             p = os.path.join(root, f)
+            if f.endswith((".pyc", ".pyo")): return f"bytecode in the patch: {p}"
             if os.path.islink(p): return f"link in the patch: {p}"
             rel = os.path.relpath(p, patch_dir).replace(os.sep, "/")
             found[rel] = _sha256_file(p)
