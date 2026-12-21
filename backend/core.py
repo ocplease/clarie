@@ -922,6 +922,19 @@ def _agent_llm(eng, system, user, retries, on_delta):
     raise RuntimeError("LLM call failed: %s" % err)
 
 
+def _agent_vision(eng, system, images, text, retries):
+    """vision() on the user's own agent, when it does Clarie's AI work: the screenshots go to it, not to Clarie's model."""
+    import localagent
+    err = None
+    for i in range(max(1, retries)):
+        try:
+            with LLM_SLOTS: return localagent.vision(eng, system, images, text)
+        except localagent.AgentLogin: raise
+        except Exception as e:      # noqa
+            err = e; log("agent vision retry:", eng, type(e).__name__, str(e)[:160]); time.sleep(2)
+    raise RuntimeError("vision call failed: %s" % err)
+
+
 def _vision_oai(system, images, text, max_tokens):
     import base64
     content = []
@@ -947,10 +960,11 @@ class VisionUnavailable(Exception):
 
 def vision(system, images, text, max_tokens=3000, retries=2):
     """Ask about screenshots: images = [(label, jpeg bytes)], each shown after its label, then `text`. A vision model at your own
-    endpoint or behind the Clarie cloud proxy, or Claude for a Claude key / gateway."""
+    endpoint or behind the Clarie cloud proxy, or Claude for a Claude key / gateway; the user's own agent when it does Clarie's AI
+    work (work_engine, localagent.vision)."""
     import base64
-    if work_engine() != "clarie":       # the user's own agent does the work: nothing goes to Clarie's model, no credits
-        raise VisionUnavailable("Clarie's model isn't doing the AI work")
+    eng = work_engine()
+    if eng and eng != "clarie": return _agent_vision(eng, system, images, text, retries)
     err = None
     for i in range(retries):
         try:

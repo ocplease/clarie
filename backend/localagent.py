@@ -2,9 +2,10 @@
 
 Two kinds of use:
 - Ask Clarie (chat.py) runs them with Clarie's MCP tools, so they can look into meetings and change to-dos.
-- Clarie's AI work after a meeting (minutes, subtitle translation, notes, to-do sync, what Clarie learns about the user) runs on
-  one of them as a plain model when the user picks it in Settings, or when it is all there is (core.work_engine): core.llm()
-  hands the request to complete(). Live subtitles never come here; a run takes seconds to start.
+- Clarie's AI work after a meeting (minutes, subtitle translation, notes, to-do sync, what Clarie learns about the user, reading
+  speakers' names from screenshots of the meeting window) runs on one of them as a plain model when the user picks it in Settings,
+  or when it is all there is (core.work_engine): core.llm() hands the request to complete(), core.vision() to vision().
+  Live subtitles never come here; a run takes seconds to start.
 
 They are found on the login shell's PATH (agents.find_cli) and run with the login shell's environment (agents.login_env), where
 their sign-in often lives."""
@@ -86,7 +87,31 @@ def complete(eid, system, user, on_delta=None):
     raise ValueError("unknown agent " + str(eid))
 
 
-def _claude(system, user, on_delta):
+def vision(eid, system, images, text):
+    """Ask about screenshots on one of the user's agents: images = [(label, jpeg bytes)], each shown after its label, then text.
+    Claude Code gets them as image blocks in a stream-json message, Codex as image files (-i). No tools, nothing saved."""
+    if eid == "claude-code":
+        import base64
+        content = []
+        for label, jpg in images:
+            content += [{"type": "text", "text": label},
+                        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg).decode()}}]
+        content.append({"type": "text", "text": text})
+        msg = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
+        return _claude(system, msg, None, stream_json=True)
+    if eid == "codex":
+        with tempfile.TemporaryDirectory(prefix="clarie-shots-") as d:
+            files = []
+            for i, (label, jpg) in enumerate(images):
+                files.append(os.path.join(d, f"{i + 1:02d}.jpg"))
+                with open(files[-1], "wb") as f: f.write(jpg)
+            order = "\n".join(f"Image {i + 1}: {label}" for i, (label, _) in enumerate(images))
+            return _codex(system, f"The attached images, in order:\n{order}\n\n{text}", None, files)
+    raise ValueError("unknown agent " + str(eid))
+
+
+def _claude(system, user, on_delta, stream_json=False):
+    """stream_json: user is one stream-json message line (--input-format stream-json), which can carry images."""
     out = {"text": [], "result": None, "error": None, "started": False}
     def line(l):
         try: e = json.loads(l)
@@ -110,6 +135,7 @@ def _claude(system, user, on_delta):
         argv = [agents.find_cli("claude"), "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
                 "--system-prompt-file", f.name, "--tools", "", "--strict-mcp-config"]
         if on_delta: argv.append("--include-partial-messages")
+        if stream_json: argv += ["--input-format", "stream-json"]
         code, err = run(argv, user, _workdir(), line, WORK_TIMEOUT)
     finally: os.remove(f.name)
     text = out["result"] if out["result"] is not None else "".join(out["text"])
@@ -122,7 +148,8 @@ def _claude(system, user, on_delta):
     return text.strip()
 
 
-def _codex(system, user, on_delta):
+def _codex(system, user, on_delta, images=()):
+    """images: image files to attach (-i), shown to the model before the prompt."""
     out = {"text": None, "error": None}
     def line(l):
         try: e = json.loads(l)
@@ -133,7 +160,9 @@ def _codex(system, user, on_delta):
         elif t in ("error", "turn.failed") or msg.get("type") == "error":
             out["error"] = (e.get("error") or {}).get("message") if isinstance(e.get("error"), dict) else (e.get("message") or msg.get("message") or "error")
     wd = _workdir()
-    argv = [agents.find_cli("codex"), "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "-C", wd, "-"]
+    argv = [agents.find_cli("codex"), "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "-C", wd]
+    for f in images: argv += ["-i", f]
+    argv += ["--", "-"]                       # "--": the "-" (prompt on stdin) is not taken as one more image
     code, err = run(argv, system + "\n\n" + user, wd, line, WORK_TIMEOUT)
     if out["text"]:
         if on_delta: on_delta(out["text"])

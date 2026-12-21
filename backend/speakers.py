@@ -136,7 +136,6 @@ def identify(sid, src, rows, dur, ff, has_video, log=core.log):
         if old.get("source") == stamp or not has_video: return old         # same recording (or the video is gone): reuse
     except Exception: old = None
     if not has_video or not enabled() or not stamp: return old
-    if core.work_engine() != "clarie": return old       # the user's own agent does the AI work: screenshots aren't sent to Clarie's model
     times = pick_times(rows, dur)
     if not times: return old
     with ThreadPoolExecutor(4) as ex: jpgs = list(ex.map(lambda t: grab(ff, src, t), times))

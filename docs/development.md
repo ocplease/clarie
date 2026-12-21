@@ -90,10 +90,10 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 - 设置:「会议提醒」开关和提前时间(`settings.json` 的 `cal_remind`、`remind_before`)。只开提醒、关闭自动检测时也会运行 `bin/detect`。
 
 ## 用自己的智能体处理会议(`backend/localagent.py`)
-「设置 → 由谁处理会议」决定会后的 AI 工作(跟进时的纪要和字幕修订/翻译、补语言、笔记生成、待办同步、Clarie 对用户的了解)由谁来做:用户这台电脑上的 Claude Code / Codex(用他们自己的账户,不消耗 Clarie 额度,也不需要登录 Clarie),或 Clarie 内置模型。
+「设置 → 由谁处理会议」决定会后的 AI 工作(跟进时的纪要和字幕修订/翻译、从会议画面截图识别发言人、补语言、笔记生成、待办同步、Clarie 对用户的了解)由谁来做:用户这台电脑上的 Claude Code / Codex(用他们自己的账户,不消耗 Clarie 额度,也不需要登录 Clarie),或 Clarie 内置模型。
 - `core.work_engine()`:设置里的 `work_engine`;选的不能用时换另一类;没选过时有 Clarie 模型(已登录或自带接口)就用它(和以前一样),否则用找到的第一个智能体;都没有时为 None(要求登录)。
-- `core.llm()` 在 `work_engine()` 是智能体时把请求交给 `localagent.complete()`:`claude -p --tools "" --strict-mcp-config`(纯模型,不启动任何 MCP 服务器,不保存会话)或 `codex exec --sandbox read-only`,在空目录 `MP_DATA/.agent-work` 里运行,同样受 `LLM_SLOTS` 并发限制。例外:实时字幕(`LIVE_MODEL`,智能体启动要几秒)和问 Clarie 里选了 Clarie 时(`builtin=True`)始终用 Clarie 模型。
-- 智能体做工作时不扣额度(`core.paid_work()`:`charge_meeting` / `charge_translation` 和额度检查),截图识别发言人跳过(截图不发给 Clarie 模型)。
+- `core.llm()` 在 `work_engine()` 是智能体时把请求交给 `localagent.complete()`:`claude -p --tools "" --strict-mcp-config`(纯模型,不启动任何 MCP 服务器,不保存会话)或 `codex exec --sandbox read-only`,在空目录 `MP_DATA/.agent-work` 里运行,同样受 `LLM_SLOTS` 并发限制。截图识别发言人(`core.vision()`)交给 `localagent.vision()`:Claude Code 用 `--input-format stream-json` 把截图作为图片块放进消息,Codex 把截图写成临时文件用 `-i` 附上(最后的 `-- -` 保证从 stdin 读提示)。例外:实时字幕(`LIVE_MODEL`,智能体启动要几秒)和问 Clarie 里选了 Clarie 时(`builtin=True`)始终用 Clarie 模型。
+- 智能体做工作时不扣额度(`core.paid_work()`:`charge_meeting` / `charge_translation` 和额度检查),截图和会议内容都不经过 Clarie 模型。
 - 智能体没登录:`localagent.AgentLogin`,会议显示 `AGENT_SIGNIN_CLAUDE_CODE` / `AGENT_SIGNIN_CODEX`(页面按界面语言提示在终端登录或换一个),不重试。
 - 录制、导入、重新处理、补语言、笔记、待办同步的登录检查都改成 `core.work_engine()`;前端 `needSignIn()` 在有智能体做工作时不要求登录。
 
