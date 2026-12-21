@@ -217,9 +217,9 @@ open Clarie.app
 <details>
 <summary><b>真的免费吗?哪些东西会上云?</b></summary>
 
-应用以 MIT 许可证开源。语音识别默认在本机完成(16 GB 及以上内存的 Apple 芯片 Mac 用 Whisper,否则用 macOS 自带识别;Windows 用 SenseVoice),云端识别可选。纪要、待办和问答可以用你自己的 Claude Code 或 Codex(用现有订阅,不扣 Clarie 额度);已登录 Clarie 云端的话,请在设置里选择它们。实时字幕翻译需要快速模型,所以用 Clarie 云端(免费方案每月约 3 场会议)或你自己的 OpenAI 兼容接口(`MP_LLM_*` 环境变量,见 [CONTRIBUTING.md](../../CONTRIBUTING.md))。两者都没有时,实时字幕只显示原文,译文在会后生成。使用 Clarie 云端时,云端语音识别和额外语言的纪要会消耗额度。
+应用以 MIT 许可证开源。语音识别默认在本机完成(16 GB 及以上内存的 Apple 芯片 Mac 用 Whisper,否则用 macOS 自带识别;Windows 用 SenseVoice),云端识别可选。如果你登录了付费方案、电脑又跑不快 Whisper 或 SenseVoice,Clarie 会优先提供云端识别;开始录制时可以切换。纪要、待办和问答可以用你自己的 Claude Code 或 Codex(用现有订阅,不扣 Clarie 额度);已登录 Clarie 云端的话,请在设置里选择它们。实时字幕翻译需要快速模型,所以用 Clarie 云端(免费方案每月约 3 场会议)或你自己的 OpenAI 兼容接口(`MP_LLM_*` 环境变量,见 [CONTRIBUTING.md](../../CONTRIBUTING.md))。两者都没有时,实时字幕只显示原文,译文在会后生成。使用 Clarie 云端时,处理会议(每小时 15 额度)、云端语音识别和额外语言的纪要会消耗额度。
 
-负责 AI 工作的一方(Claude Code、Codex、你的接口或 Clarie 云端)会收到逐字稿文字,默认还会收到会议窗口截图(用来识别说话人名字)。Claude Code 和 Codex 会把它们发送到各自的服务。截图可以在设置里关闭。
+负责 AI 工作的一方(Claude Code、Codex、你的接口或 Clarie 云端)会收到逐字稿文字,默认还会收到会议窗口截图(用来识别说话人名字)。Claude Code 和 Codex 会把它们发送到各自的服务。截图可以在设置里关闭(「从会议画面识别说话人」)。
 </details>
 
 <details>
@@ -242,7 +242,7 @@ open Clarie.app
 
 ## 隐私
 
-- 语音识别默认在本机完成。实时翻译时,识别出的文字发送到 Clarie 云端或你自己的 OpenAI 兼容接口。纪要、待办和问答时,逐字稿和默认开启的会议窗口截图(用于识别说话人,可在设置里关闭)发送给你选的 AI:Claude Code 或 Codex(使用它们各自的服务)、你的接口或 Clarie 云端。
+- 语音识别默认在本机完成(登录付费方案且电脑跑不快本机识别时,Clarie 会优先提供云端识别,开始录制时可以选择)。实时翻译时,识别出的文字发送到 Clarie 云端或你自己的 OpenAI 兼容接口。纪要、待办和问答时,逐字稿和默认开启的会议窗口截图(用于识别说话人,可在设置里关闭)发送给你选的 AI:Claude Code 或 Codex(使用它们各自的服务)、你的接口或 Clarie 云端。
 - 录像、逐字稿和纪要保存在本机 `~/MeetingPilot-Data` 和你的归档文件夹。
 - 录制前请确认符合公司和与会者的规定。
 

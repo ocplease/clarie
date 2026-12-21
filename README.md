@@ -219,9 +219,9 @@ See [docs/development.md](docs/development.md) for the architecture and how each
 <details>
 <summary><b>Is it really free? What runs in the cloud?</b></summary>
 
-The app is MIT-licensed. Speech recognition runs on your device by default (Whisper on Apple silicon Macs with 16 GB or more, otherwise the built-in macOS recognizer; SenseVoice on Windows); cloud recognition is optional. Minutes, to-dos and chat can run on your own Claude Code or Codex (your existing subscription, no Clarie credits); if you are signed in to Clarie cloud, pick them in Settings. Live subtitle translation needs a fast model, so it uses Clarie cloud (free plan: about three meetings a month) or your own OpenAI-compatible endpoint (`MP_LLM_*` variables, see [CONTRIBUTING.md](CONTRIBUTING.md)). Without either, live subtitles show the original language and the translation arrives after the call. On Clarie cloud, cloud speech recognition and minutes in extra languages use credits.
+The app is MIT-licensed. Speech recognition runs on your device by default (Whisper on Apple silicon Macs with 16 GB or more, otherwise the built-in macOS recognizer; SenseVoice on Windows); cloud recognition is optional. If you are signed in to a paid plan and your computer can't run Whisper or SenseVoice quickly, Clarie offers cloud recognition first; you can switch it when you start recording. Minutes, to-dos and chat can run on your own Claude Code or Codex (your existing subscription, no Clarie credits); if you are signed in to Clarie cloud, pick them in Settings. Live subtitle translation needs a fast model, so it uses Clarie cloud (free plan: about three meetings a month) or your own OpenAI-compatible endpoint (`MP_LLM_*` variables, see [CONTRIBUTING.md](CONTRIBUTING.md)). Without either, live subtitles show the original language and the translation arrives after the call. On Clarie cloud, processing a meeting (15 credits per hour), cloud speech recognition and minutes in extra languages use credits.
 
-Whatever does the AI work (Claude Code, Codex, your endpoint or Clarie cloud) receives the transcript text and, by default, screenshots of the meeting window used to read speakers' names. Claude Code and Codex send it to their own services. You can turn the screenshots off in Settings.
+Whatever does the AI work (Claude Code, Codex, your endpoint or Clarie cloud) receives the transcript text and, by default, screenshots of the meeting window used to read speakers' names. Claude Code and Codex send it to their own services. You can turn the screenshots off in Settings ("Identify speakers from the meeting window").
 </details>
 
 <details>
@@ -244,7 +244,7 @@ Spoken: English, Chinese and Japanese, including switching between them. Subtitl
 
 ## Privacy
 
-- Speech recognition runs on your device by default. For live translation, recognized text goes to Clarie cloud or your own OpenAI-compatible endpoint. For minutes, to-dos and chat, the transcript and, by default, meeting-window screenshots (for speakers' names; can be turned off in Settings) go to the AI you pick: Claude Code or Codex (which use their own services), your endpoint or Clarie cloud.
+- Speech recognition runs on your device by default (signed in to a paid plan on a computer that can't run it quickly, Clarie offers cloud recognition first; you choose when you start recording). For live translation, recognized text goes to Clarie cloud or your own OpenAI-compatible endpoint. For minutes, to-dos and chat, the transcript and, by default, meeting-window screenshots (for speakers' names; can be turned off in Settings) go to the AI you pick: Claude Code or Codex (which use their own services), your endpoint or Clarie cloud.
 - Recordings, transcripts and minutes are stored locally in `~/MeetingPilot-Data` and your archive folder.
 - Check that recording is allowed by your company and by the people in the meeting before you record.
 
