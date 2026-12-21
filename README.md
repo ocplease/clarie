@@ -183,7 +183,7 @@ See [docs/development.md](docs/development.md) for the architecture and how each
 ## Privacy
 
 - On Apple silicon, speech recognition can run fully on your Mac. Recognized text goes to the agent you pick (Claude Code, Codex or Clarie cloud) for translation and minutes.
-- If you turn on **Identify speakers from the meeting window** (off by default), up to 48 screenshots of the meeting window per meeting, which can show faces, shared screens and chat, go to that agent too.
+- While **Identify speakers from the meeting window** is on (the default; turn it off in Settings), up to 48 screenshots of the meeting window per meeting, which can show faces, shared screens and chat, go to that agent too.
 - Ask Clarie and the to-do list send what Clarie has learned about you (memory, your role and projects) and summaries of your recent meetings along with each request.
 - Recordings, transcripts and minutes are stored locally in `~/MeetingPilot-Data` and your archive folder.
 - Check that recording is allowed by your company and by the people in the meeting before you record.
