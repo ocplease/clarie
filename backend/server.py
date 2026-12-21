@@ -1,6 +1,6 @@
 """Clarie backend: local HTTP API + SSE for the dashboard. Spawns live.py (recording/live subtitles) and post.py (refine/minutes)."""
 import http.server, socketserver, json, os, sys, threading, subprocess, queue, signal, time, re, mimetypes, datetime, urllib.parse
-import shutil, shlex
+import shutil, shlex, secrets, hmac, hashlib, http.cookies
 import core, model, sample, updater, agents, detect, chat, memory, todo_sync, speakers, notes, focus, share
 import todos as TD
 
@@ -8,6 +8,47 @@ PORT = int(os.environ.get("MP_PORT", "8765"))
 WEB = os.path.join(core.ROOT, "web")
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
+
+# ---------------------------------------------------------------- who may talk to this server
+# The server listens on 127.0.0.1 only, but every program on this computer (other user accounts too) and, through DNS
+# rebinding, any web page can reach that. So every request needs the per-launch token: the app shell makes it (MP_TOKEN),
+# hands it to the web view once in the first URL (/?t=...), and the page then carries it as an HttpOnly cookie; programs
+# send it as the X-Clarie-Token header (the MCP server reads it from TOKEN_FILE, readable by this user only). Without
+# MP_TOKEN (development in a browser) one is made up and the URL to open is printed.
+TOKEN = os.environ.get("MP_TOKEN") or secrets.token_urlsafe(32)
+TOKEN_FILE = os.path.join(core.DATA, ".api_token")
+# open without the token: the sign-in / checkout page opened in the system browser (which has no cookie) and what it loads
+OPEN_GET = ("/auth/callback", "/api/ping")
+OPEN_POST = ("/api/auth/code", "/api/notify")      # /api/notify: only "billing_changed" without the token (see do_POST)
+
+
+def write_token_file():
+    tmp = f"{TOKEN_FILE}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f: f.write(TOKEN)
+    os.replace(tmp, TOKEN_FILE)
+
+
+def ping_mac(nonce):
+    """The app shell checks that the server on the port is the one it started (not another program that took the port first):
+    only that one knows the token, so only it can answer this for a fresh nonce."""
+    return hmac.new(TOKEN.encode(), nonce.encode(), hashlib.sha256).hexdigest()
+
+
+def safe_join(base, name):
+    """base/name, or None when name (already URL-decoded) would lead outside base."""
+    root = os.path.realpath(base)
+    path = os.path.realpath(os.path.join(root, name))
+    return path if path.startswith(root + os.sep) else None
+
+
+def valid_sid(sid):
+    """A meeting id as Clarie makes them (a folder name in MP_DATA): letters, digits, "_" and "-" only."""
+    return isinstance(sid, str) and bool(re.fullmatch(r"[\w\-]+", sid))
+
+
+def known_sid(sid):
+    return valid_sid(sid) and os.path.isdir(core.sdir(sid))
 
 subs, subs_lock = [], threading.Lock()
 S = {"live_proc": None, "live_sid": None, "paused_at": None, "live_cues": {}, "post_q": queue.Queue(), "post_sid": None, "live_status": "", "export": {}, "chatting": set(), "syncing": set(), "notegen": {}}   # export: sid -> progress of a running "Export with subtitles"; chatting: meetings with an Ask Clarie answer in progress
@@ -231,7 +272,7 @@ def recycle(path):
 def delete_session(sid):
     """Delete a meeting: its data folder and archived minutes/subtitles go to the Trash, and its row leaves the archive index.
     An imported source video is the user's own file and is left alone."""
-    if not re.fullmatch(r"[\w\-]+", sid or "") or not os.path.isdir(core.sdir(sid)): raise ValueError("not found")
+    if not known_sid(sid): raise ValueError("not found")
     discard_paused(sid)
     with lock:
         busy = S["live_sid"] == sid or S["post_sid"] == sid or sid in [x[0] for x in list(S["post_q"].queue)]
@@ -481,8 +522,35 @@ class H(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
+    def port(self): return self.server.server_address[1]
+
+    def host_ok(self):
+        """Only requests addressed to this server by its loopback name (a DNS-rebound page sends its own host name)."""
+        return (self.headers.get("Host") or "").lower() in (f"127.0.0.1:{self.port()}", f"localhost:{self.port()}")
+
+    def cookie_name(self): return f"clarie_t{self.port()}"
+
+    def authed(self):
+        t = self.headers.get("X-Clarie-Token") or ""
+        if not t:
+            try:
+                c = http.cookies.SimpleCookie(self.headers.get("Cookie") or "")
+                t = c[self.cookie_name()].value if self.cookie_name() in c else ""
+            except http.cookies.CookieError: t = ""
+        return hmac.compare_digest(t.encode(), TOKEN.encode())
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); p = u.path
+        if not self.host_ok(): return self.send_json({"error": "bad host"}, 421)
+        q = urllib.parse.parse_qs(u.query)
+        if p in ("/", "/index.html") and (q.get("t") or [""])[0]:
+            if not hmac.compare_digest(q["t"][0].encode(), TOKEN.encode()): return self.send_json({"error": "forbidden"}, 403)
+            self.send_response(303)          # the token goes into an HttpOnly cookie, and out of the address bar
+            self.send_header("Set-Cookie", f"{self.cookie_name()}={TOKEN}; Path=/; HttpOnly; SameSite=Lax")
+            self.send_header("Location", "/"); self.send_header("Content-Length", "0"); self.end_headers(); return
+        if p == "/api/ping": return self.send_json({"mac": ping_mac((q.get("n") or [""])[0][:128])})
+        if not (p in OPEN_GET or p.startswith("/static/") or self.authed()):
+            return self.send_json({"error": "forbidden"}, 403)
         try:
             if p in ("/", "/index.html"): return self.file(os.path.join(WEB, "index.html"))
             if p == "/api/state":
@@ -526,10 +594,15 @@ class H(http.server.BaseHTTPRequestHandler):
                 d = session_detail(p.split("/")[-1]); return self.send_json(d) if d else self.send_json({"error": "not found"}, 404)
             if p == "/api/stream": return self.sse()
             if p.startswith("/files/"):
-                _, _, sid, name = p.split("/", 3)
-                if "/" in name or ".." in name or "/" in sid or ".." in sid: return self.send_json({"error": "bad path"}, 400)
-                return self.file(os.path.join(core.sdir(sid), urllib.parse.unquote(name)))
-            if p.startswith("/static/"): return self.file(os.path.join(WEB, os.path.basename(p)))
+                parts = p.split("/", 3)
+                sid, name = (urllib.parse.unquote(x) for x in (parts[2:4] if len(parts) == 4 else ("", "")))
+                # checked after decoding: "%2e%2e%2f" is "../" once unquoted
+                path = safe_join(core.sdir(sid), name) if valid_sid(sid) and name and "/" not in name and "\\" not in name else None
+                if not path: return self.send_json({"error": "bad path"}, 400)
+                return self.file(path)
+            if p.startswith("/static/"):
+                path = safe_join(WEB, os.path.basename(urllib.parse.unquote(p)))
+                return self.file(path) if path else self.send_json({"error": "bad path"}, 400)
             self.send_json({"error": "not found"}, 404)
         except (BrokenPipeError, ConnectionResetError): pass
         except Exception as e:
@@ -539,9 +612,12 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = urllib.parse.urlparse(self.path).path
+        if not self.host_ok(): return self.send_json({"error": "bad host"}, 421)
         origin = self.headers.get("Origin")
-        if origin and origin not in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"):
+        if origin and origin not in (f"http://127.0.0.1:{self.port()}", f"http://localhost:{self.port()}"):
             return self.send_json({"error": "forbidden origin"}, 403)      # block cross-site requests from other web pages
+        authed = self.authed()
+        if not authed and p not in OPEN_POST: return self.send_json({"error": "forbidden"}, 403)
         try:
             if p == "/api/update/file":   # an update file the dashboard downloaded (the backend's own download is held back): raw body
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -549,6 +625,10 @@ class H(http.server.BaseHTTPRequestHandler):
                                                            int(self.headers.get("Content-Length") or 0)))
                 except RuntimeError as e: self.close_connection = True; return self.send_json({"error": str(e)}, 409)
             b = self.body()
+            if not isinstance(b, dict): return self.send_json({"error": "bad request"}, 400)
+            # every route's "session" is a meeting id, never a path (/api/auth/session: the sign-in session object instead)
+            if p != "/api/auth/session" and b.get("session") not in (None, "", chat.HOME) and not valid_sid(b["session"]):
+                return self.send_json({"error": "not found"}, 404)
             if p in ("/api/start", "/api/import", "/api/reprocess") and core.CLOUD and not core.work_engine():
                 return self.send_json({"error": "SIGN_IN"}, 401)      # recording/processing needs the signed-in account, local keys or the user's own agent
             if p == "/api/start":
@@ -694,12 +774,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"enabled": memory.enabled(), "facts": memory.facts()})
             if p == "/api/share":          # Share meeting: the dialog's actions (share.py keeps the cloud copy in step)
                 sid = str(b.get("session") or "")
-                if not re.fullmatch(r"[\w\-]+", sid) or not os.path.isdir(core.sdir(sid)): return self.send_json({"error": "not found"}, 404)
+                if not known_sid(sid): return self.send_json({"error": "not found"}, 404)
                 if not share.signed_in(): return self.send_json({"error": "SIGN_IN"}, 401)
                 return self.send_json(*share_action(sid, b))
             if p == "/api/todo":           # the To-do list's edits: check off / reopen, take it ("me") / give it back (""), edit, add, delete
                 sid = str(b.get("session") or "")
-                if not re.fullmatch(r"[\w\-]+", sid) or not os.path.isdir(core.sdir(sid)): return self.send_json({"error": "not found"}, 404)
+                if not known_sid(sid): return self.send_json({"error": "not found"}, 404)
                 m = core.read_meta(sid) or {}
                 act = b.get("action")
                 if act in ("add", "delete", "edit") and m.get("status") in todo_sync.BUSY: return self.send_json({"error": "BUSY"}, 409)
@@ -747,7 +827,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if a == "create":
                     sid = notes.create(b.get("title") or ""); broadcast({"ev": "session_started", "session": sid}); return self.send_json({"session": sid})
                 sid = str(b.get("session") or "")
-                if not re.fullmatch(r"[\w\-]+", sid) or not os.path.isdir(core.sdir(sid)): return self.send_json({"error": "not found"}, 404)
+                if not known_sid(sid): return self.send_json({"error": "not found"}, 404)
                 if a == "save":
                     m = notes.save(sid, b.get("text"), b.get("title"), b.get("lang"))
                     if (m.get("share") or {}).get("id"): share.kick(sid)
@@ -778,7 +858,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"error": "bad request"}, 400)
             if p == "/api/todo_sync":      # updates this meeting made to earlier to-dos: apply / undo / dismiss one, or check again
                 sid = str(b.get("session") or ""); a = b.get("action")
-                if not re.fullmatch(r"[\w\-]+", sid) or not os.path.isdir(core.sdir(sid)): return self.send_json({"error": "not found"}, 404)
+                if not known_sid(sid): return self.send_json({"error": "not found"}, 404)
                 if a == "run":
                     if (core.read_meta(sid) or {}).get("status") != "done": return self.send_json({"error": "BUSY"}, 409)
                     if not core.work_engine(): return self.send_json({"error": "SIGN_IN"}, 401)
@@ -810,7 +890,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 elif a == "relearn": focus.relearn()
                 elif a in ("hide", "show"):
                     sid, tid = str(b.get("session") or ""), str(b.get("id") or "")
-                    if not re.fullmatch(r"[\w\-]+", sid) or not os.path.isdir(core.sdir(sid)): return self.send_json({"error": "not found"}, 404)
+                    if not known_sid(sid): return self.send_json({"error": "not found"}, 404)
                     focus.set_override(sid, tid, a == "hide")
                     if a == "hide": focus.feedback(sid, tid, "not_mine")
                 else: return self.send_json({"error": "bad request"}, 400)
@@ -866,6 +946,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 core.open_path(url); return self.send_json({"ok": True})
             if p == "/api/notify":         # checkout finished in the system browser -> app re-reads the plan; an AI agent changed a meeting
                 if b.get("ev") == "agent_changed":
+                    if not authed: return self.send_json({"error": "forbidden"}, 403)
                     broadcast({"ev": "agent_changed", "session": str(b.get("session") or "")[:80]}); return self.send_json({"ok": True})
                 if b.get("ev") != "billing_changed": return self.send_json({"error": "bad event"}, 400)
                 broadcast({"ev": "billing_changed"}); return self.send_json({"ok": True})
@@ -903,7 +984,7 @@ class H(http.server.BaseHTTPRequestHandler):
         then {"done": true, "text": full answer, "actions": [...]} or {"error": code}."""
         sid = str(b.get("session") or "")
         home = sid == chat.HOME          # the home page's conversation, about all meetings
-        if not home and (not re.fullmatch(r"[\w\-]+", sid) or not core.read_meta(sid)): return self.send_json({"error": "not found"}, 404)
+        if not home and (not valid_sid(sid) or not core.read_meta(sid)): return self.send_json({"error": "not found"}, 404)
         if b.get("action") == "clear":
             if sid in S["chatting"]: return self.send_json({"error": "BUSY"}, 409)
             chat.clear(sid); return self.send_json({"ok": True})
@@ -1014,5 +1095,7 @@ if __name__ == "__main__":
     if core.IS_WIN: model.start()      # Windows has no built-in recognizer to fall back on: fetch SenseVoice, then Whisper, right away
     threading.Thread(target=DET.run, daemon=True).start()
     share.start(broadcast)       # shared meetings: keep them in step with their cloud copy
+    write_token_file()
     print(f"Clarie backend on http://127.0.0.1:{PORT}  data={core.DATA}  archive={core.ARCHIVE}  llm={core.llm_mode()}", flush=True)
+    if not os.environ.get("MP_TOKEN"): print(f"open http://127.0.0.1:{PORT}/?t={TOKEN}", flush=True)     # development in a browser
     Srv(("127.0.0.1", PORT), H).serve_forever()

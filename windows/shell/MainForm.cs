@@ -207,7 +207,7 @@ mark();document.addEventListener('DOMContentLoaded',mark,{once:true});})();";
                         try { web.CoreWebView2.Reload(); } catch { }
                 };
                 webReady = true;
-                if (backendUp) web.CoreWebView2.Navigate(Paths.Origin + "/");
+                if (backendUp) web.CoreWebView2.Navigate(Paths.DashboardUrl);
                 else ShowHtml(startFailed ? Pages.Message(Pages.StartFailed) : Pages.Splash(splashCaption));
             }
             catch (Exception e)
@@ -282,11 +282,11 @@ mark();document.addEventListener('DOMContentLoaded',mark,{once:true});})();";
             var deadline = DateTime.UtcNow.AddSeconds(90);        // first start after install: Defender scans the bundled Python
             while (gen == waitGen && !quitting)
             {
-                if (await StateAsync() != null)
+                if (await IsOursAsync())
                 {
                     if (gen != waitGen) return;
                     backendUp = true;
-                    if (webReady) web.CoreWebView2.Navigate(Paths.Origin + "/");
+                    if (webReady) web.CoreWebView2.Navigate(Paths.DashboardUrl);
                     return;
                 }
                 if (!backend.Running || DateTime.UtcNow > deadline) { if (gen == waitGen) Fail(); return; }
@@ -301,12 +301,33 @@ mark();document.addEventListener('DOMContentLoaded',mark,{once:true});})();";
             ShowHtml(Pages.Message(Pages.StartFailed));
         }
 
+        /// The server on the port is the backend started here (it knows the token), not another program that took the port first:
+        /// only then does the web view, and the sign-in with it, go there.
+        static async Task<bool> IsOursAsync()
+        {
+            try
+            {
+                var nonce = Guid.NewGuid().ToString("N");
+                using (var r = await http.GetAsync(Paths.Origin + "/api/ping?n=" + nonce))
+                {
+                    if (!r.IsSuccessStatusCode) return false;
+                    var j = Json.Obj(await r.Content.ReadAsStringAsync());
+                    return j.TryGetValue("mac", out var mac) && mac as string == Paths.PingMac(nonce);
+                }
+            }
+            catch { return false; }
+        }
+
         static async Task<Dictionary<string, object>> StateAsync()
         {
             try
             {
-                using (var r = await http.GetAsync(Paths.Origin + "/api/state"))
-                    return r.IsSuccessStatusCode ? Json.Obj(await r.Content.ReadAsStringAsync()) : null;
+                using (var q = new HttpRequestMessage(HttpMethod.Get, Paths.Origin + "/api/state"))
+                {
+                    q.Headers.TryAddWithoutValidation("X-Clarie-Token", Paths.Token);
+                    using (var r = await http.SendAsync(q))
+                        return r.IsSuccessStatusCode ? Json.Obj(await r.Content.ReadAsStringAsync()) : null;
+                }
             }
             catch { return null; }
         }

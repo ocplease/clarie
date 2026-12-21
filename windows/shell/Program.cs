@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -17,6 +19,30 @@ namespace Clarie
     {
         public const int Port = 8765;
         public static readonly string Origin = "http://127.0.0.1:" + Port;
+        /// Per-launch secret for the local API (backend/server.py): the backend answers only requests that carry it, so other
+        /// programs on this PC (and web pages, through DNS rebinding) can't use it. The web view gets it once, in the first URL.
+        public static readonly string Token = NewToken();
+        public static string DashboardUrl => Origin + "/?t=" + Token;
+
+        static string NewToken()
+        {
+            var b = new byte[32];
+            using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(b);
+            return Hex(b);
+        }
+
+        public static string Hex(byte[] b)
+        {
+            var sb = new StringBuilder(b.Length * 2);
+            foreach (var x in b) sb.Append(x.ToString("x2"));
+            return sb.ToString();
+        }
+
+        /// What the backend answers on /api/ping for this nonce: proof that it is the one started with Token.
+        public static string PingMac(string nonce)
+        {
+            using (var h = new HMACSHA256(Encoding.UTF8.GetBytes(Token))) return Hex(h.ComputeHash(Encoding.UTF8.GetBytes(nonce)));
+        }
         public static readonly string Exe = Process.GetCurrentProcess().MainModule.FileName;
         public static readonly string ExeDir = Path.GetDirectoryName(Exe);
         public static readonly string BundledDir = Path.Combine(ExeDir, "app");

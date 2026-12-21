@@ -59,14 +59,16 @@ jobs:
           $A = (Resolve-Path dist-win\Clarie).Path
           $py = "$A\python\python.exe"
           $data = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP mpdata)
-          function State { try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8765/api/state).StatusCode -eq 200 } catch { $false } }
+          $tok = [guid]::NewGuid().ToString('N')       # the per-launch token Clarie.exe would make (MP_TOKEN)
+          $H = @{ 'X-Clarie-Token' = $tok }
+          function State { try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 -Headers $H http://127.0.0.1:8765/api/state).StatusCode -eq 200 } catch { $false } }
 
           # started the way Clarie.exe starts it: hidden console, stdin a pipe that stays open (its output goes to this log)
           $psi = [System.Diagnostics.ProcessStartInfo]::new($py, "`"$A\app\backend\server.py`"")
           $psi.WorkingDirectory = "$A\app\backend"
           $psi.UseShellExecute = $false
           $psi.RedirectStandardInput = $true
-          foreach ($kv in @{ MP_PORT = '8765'; MP_DATA = "$data"; MP_BIN = "$A\app\bin"; MP_PLATFORM = 'windows'; PYTHONUNBUFFERED = '1';
+          foreach ($kv in @{ MP_PORT = '8765'; MP_TOKEN = $tok; MP_DATA = "$data"; MP_BIN = "$A\app\bin"; MP_PLATFORM = 'windows'; PYTHONUNBUFFERED = '1';
                              PYTHONNOUSERSITE = '1'; PYTHONDONTWRITEBYTECODE = '1' }.GetEnumerator()) { $psi.Environment[$kv.Key] = $kv.Value }
           $psi.Environment.Remove('PYTHONPATH') | Out-Null; $psi.Environment.Remove('PYTHONHOME') | Out-Null
           $p = [System.Diagnostics.Process]::Start($psi)
@@ -78,6 +80,12 @@ jobs:
               Start-Sleep -Milliseconds 500
             }
             Write-Host "backend up"
+            # without the token, or addressed by another host name (DNS rebinding), it answers nothing
+            foreach ($probe in @(@{ Uri = 'http://127.0.0.1:8765/api/state' }, @{ Uri = 'http://127.0.0.1:8765/api/state'; Headers = @{ 'X-Clarie-Token' = $tok; Host = 'evil.example:8765' } })) {
+              $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -SkipHttpErrorCheck @probe
+              if ($r.StatusCode -eq 200) { throw "answered a request it should refuse: $($probe | ConvertTo-Json -Compress)" }
+              Write-Host "refused as expected: $($r.StatusCode)"
+            }
 
             $out = & $py -E -s "$A\app\bin\perms.py" status
             if ($LASTEXITCODE -ne 0) { throw "perms.py status failed ($LASTEXITCODE)" }
@@ -88,10 +96,10 @@ jobs:
             if ($list -isnot [array]) { throw "capture.py --list-windows: not a JSON array: $out" }
             Write-Host "capture.py --list-windows: $($list.Count) windows"
 
-            $w = Invoke-RestMethod -TimeoutSec 60 'http://127.0.0.1:8765/api/windows?nothumbs'
+            $w = Invoke-RestMethod -TimeoutSec 60 -Headers $H 'http://127.0.0.1:8765/api/windows?nothumbs'
             if ($null -eq $w.windows) { throw '/api/windows: no "windows" list' }
             Write-Host "/api/windows: $(@($w.windows).Count) windows"
-            $perm = Invoke-RestMethod -TimeoutSec 140 http://127.0.0.1:8765/api/perms
+            $perm = Invoke-RestMethod -TimeoutSec 140 -Headers $H http://127.0.0.1:8765/api/perms
             Write-Host "/api/perms: $($perm | ConvertTo-Json -Compress -Depth 4)"
 
             # how the shell stops it: close stdin; it has to exit by itself
@@ -158,8 +166,8 @@ jobs:
           }
           Write-Host "installed: $(Get-Content "$dir\app\version.json")"
 
-          # the shell starts the backend (tray only, no window needed)...
-          function State { try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8765/api/state).StatusCode -eq 200 } catch { $false } }
+          # the shell starts the backend (tray only, no window needed)... (its token is the shell's own: /api/ping answers without it)
+          function State { try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 "http://127.0.0.1:8765/api/ping?n=ci").StatusCode -eq 200 } catch { $false } }
           $app = Start-Process "$dir\Clarie.exe" -ArgumentList '--hidden' -PassThru
           $deadline = (Get-Date).AddSeconds(90)
           while (-not (State)) {

@@ -459,7 +459,11 @@ def notify_app(sid):
     """Ask a running Clarie to refresh (nothing happens if it is closed)."""
     def go():
         try:
-            req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/notify", method="POST", headers={"Content-Type": "application/json"},
+            try:
+                with open(os.path.join(core.DATA, ".api_token"), encoding="utf-8") as f: tok = f.read().strip()     # server.TOKEN_FILE
+            except OSError: return                                                                          # Clarie isn't running
+            req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/notify", method="POST",
+                                         headers={"Content-Type": "application/json", "X-Clarie-Token": tok},
                                          data=json.dumps({"ev": "agent_changed", "session": sid}).encode())
             urllib.request.urlopen(req, timeout=2).read()
         except Exception: pass

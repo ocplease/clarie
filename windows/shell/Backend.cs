@@ -33,6 +33,7 @@ namespace Clarie
             };
             var env = psi.EnvironmentVariables;
             env["MP_PORT"] = Paths.Port.ToString();
+            env["MP_TOKEN"] = Paths.Token;
             env["PYTHONUNBUFFERED"] = "1";
             env["PYTHONIOENCODING"] = "utf-8";
             env["PYTHONUTF8"] = "1";                   // open() and pipes default to UTF-8, not the ANSI code page

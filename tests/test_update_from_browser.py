@@ -6,6 +6,7 @@ Run: python3 tests/test_update_from_browser.py   (or pytest)"""
 import hashlib, http.server, io, json, os, sys, tempfile, threading, time, urllib.error, urllib.request, zipfile
 os.environ["MP_DATA"] = tempfile.mkdtemp()
 os.environ["MP_UPDATE_URL"] = "https://127.0.0.1:9/updates/latest.json"        # nothing listens there: the backend can't get through
+os.environ["MP_TOKEN"] = "test-token"
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
 import core, server, updater
 
@@ -38,7 +39,7 @@ URL = f"http://127.0.0.1:{srv.server_address[1]}"
 
 def post(path, body, ctype="application/json", origin=None):
     data = json.dumps(body).encode() if ctype == "application/json" else body
-    h = {"Content-Type": ctype, **({"Origin": origin} if origin else {})}
+    h = {"Content-Type": ctype, "X-Clarie-Token": "test-token", **({"Origin": origin} if origin else {})}
     try:
         with urllib.request.urlopen(urllib.request.Request(URL + path, data=data, headers=h), timeout=10) as r: return r.status, json.load(r)
     except urllib.error.HTTPError as e: return e.code, json.load(e)
