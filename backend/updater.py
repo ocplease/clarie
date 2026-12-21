@@ -35,6 +35,7 @@ if core.IS_WIN and not os.environ.get("MP_UPDATE_URL"): MANIFEST_URL = MANIFEST_
 # path of the running app: Clarie.app (set by main.swift) or Clarie.exe (set by windows/shell)
 APP_BUNDLE = os.environ.get("MP_APP_EXE" if core.IS_WIN else "MP_APP_BUNDLE", "")
 CHECK_EVERY = 2 * 3600       # also whenever the window comes forward (the dashboard asks, at most every 15 min)
+RETRY_EVERY = 5 * 60         # after a failed check (offline, flaky network): try again soon, then back off (retry_wait)
 UA = {"User-Agent": "Clarie-Updater"}
 
 # A download that fails because of the network is retried by itself instead of showing "Retry update". The usual cause on
@@ -194,11 +195,21 @@ def receive(k, build, src, n):
     return status()
 
 
+def retry_wait(fails, via=""):
+    """Seconds until the next background check after `fails` failed checks in a row: 5, 10, 20... minutes up to CHECK_EVERY,
+    so a backend that can never reach the server (offline for days, a company proxy) doesn't try 288 times a day. When the
+    dashboard already hands over the manifest (via "browser") the backend's own check is known not to work: no fast retry."""
+    if not fails or via == "browser": return CHECK_EVERY
+    return min(CHECK_EVERY, RETRY_EVERY * 2 ** min(fails - 1, 16))
+
+
 def loop():
     time.sleep(20)                  # let the app settle first
+    fails = 0
     while True:
         check(force=True)
-        time.sleep(CHECK_EVERY)
+        fails = fails + 1 if _st["check_error"] else 0
+        time.sleep(retry_wait(fails, _st["via"]))
 
 
 def install():
