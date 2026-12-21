@@ -1,7 +1,7 @@
 """Clarie backend: local HTTP API + SSE for the dashboard. Spawns live.py (recording/live subtitles) and post.py (refine/minutes)."""
 import http.server, socketserver, json, os, sys, threading, subprocess, queue, signal, time, re, mimetypes, datetime, urllib.parse
 import shutil, shlex, secrets, hmac, hashlib, http.cookies
-import core, model, sample, updater, agents, detect, chat, memory, todo_sync, speakers, notes, focus, share, localagent
+import core, store, model, sample, updater, agents, detect, chat, memory, todo_sync, speakers, notes, focus, share, localagent
 import todos as TD
 
 PORT = int(os.environ.get("MP_PORT", "8765"))
@@ -40,6 +40,24 @@ def safe_join(base, name):
     root = os.path.realpath(base)
     path = os.path.realpath(os.path.join(root, name))
     return path if path.startswith(root + os.sep) else None
+
+
+def _origin(url):
+    u = urllib.parse.urlparse(url or "")
+    return f"{u.scheme}://{u.netloc}" if u.scheme in ("http", "https", "ws", "wss") and u.netloc else ""
+
+
+def csp():
+    """Content-Security-Policy for the dashboard. Its scripts are inline (and so are its event handlers), so script-src has to
+    allow inline code; what this limits is where a script that got in anyway could send anything: only this server, the
+    Clarie cloud (config/cloud.json: sign-in, sharing) and the update site; images only from here and the sign-in avatars."""
+    sb = _origin(core.CLOUD.get("supabase_url"))
+    connect = ["'self'", sb, sb.replace("https://", "wss://", 1) if sb else "", _origin(updater.MANIFEST_URL), _origin(core.CLOUD.get("site_url"))]
+    return "; ".join([
+        "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com", "img-src 'self' data: blob: https://*.googleusercontent.com " + sb,
+        "media-src 'self' blob:", "worker-src 'self' blob:", "connect-src " + " ".join(dict.fromkeys(x for x in connect if x)),
+        "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"])
 
 
 def valid_sid(sid):
@@ -375,32 +393,15 @@ def share_action(sid, b):
         core.log("share action failed", a, sid, e); return {"error": "NET_SHARE"}, 502
 
 
-_meta_cache = {}         # sid -> ((mtime_ns, size) of meta.json, its contents): the list is read on every page refresh
-
-
-def cached_meta(sid):
-    """meta.json, read again only when it changed (every writer replaces the file, so its mtime moves)."""
-    try: st = os.stat(os.path.join(core.sdir(sid), "meta.json"))
-    except OSError: _meta_cache.pop(sid, None); return None
-    key = (st.st_mtime_ns, st.st_size)
-    hit = _meta_cache.get(sid)
-    if hit and hit[0] == key: return hit[1]
-    m = core.read_meta(sid)
-    if m is not None: _meta_cache[sid] = (key, m)
-    return m
-
-
 def list_sessions():
-    out = []
-    for d in sorted(os.listdir(core.DATA), reverse=True):
-        if d.startswith("."): continue
-        m = cached_meta(d)
-        if m:
-            m = dict(m)
-            if m.get("status") in ("recording", "paused", "starting", "stopping") and S["live_sid"] != d: m["status"] = "interrupted"
-            if m.get("status") == "processing" and S["post_sid"] != d and d not in [x[0] for x in list(S["post_q"].queue)]: m["status"] = "interrupted"
-            out.append(m)
-    out.sort(key=lambda m: m.get("started") or "", reverse=True)     # newest first (folder names aren't always timestamps)
+    """Every meeting (store.meetings), newest first, with a recording or processing that nothing is running anymore shown as
+    interrupted."""
+    queued = [x[0] for x in list(S["post_q"].queue)]
+    out = store.meetings()                       # copies: changing the status here doesn't touch the cache
+    for m in out:
+        d = m["id"]
+        if m.get("status") in ("recording", "paused", "starting", "stopping") and S["live_sid"] != d: m["status"] = "interrupted"
+        if m.get("status") == "processing" and S["post_sid"] != d and d not in queued: m["status"] = "interrupted"
     return out
 
 
@@ -584,7 +585,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not (p in OPEN_GET or p.startswith("/static/") or self.authed()):
             return self.send_json({"error": "forbidden"}, 403)
         try:
-            if p in ("/", "/index.html"): return self.file(os.path.join(WEB, "index.html"))
+            if p in ("/", "/index.html"): return self.file(os.path.join(WEB, "index.html"), csp=csp())
             if p == "/api/state":
                 with lock:
                     return self.send_json({"sessions": list_sessions(), "live_sid": S["live_sid"], "live_status": S["live_status"],
@@ -617,7 +618,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/api/perms": return self.send_json(perms("status"))
             if p == "/api/model": return self.send_json(model.status())
             if p == "/api/update": return self.send_json(updater.check(force="check" in u.query))
-            if p == "/auth/callback": return self.file(os.path.join(WEB, "callback.html"))
+            if p == "/auth/callback":           # opened in the system browser: it only posts the code back here
+                return self.file(os.path.join(WEB, "callback.html"), csp="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                                 "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             if p == "/api/auth/code":      # OAuth / email-confirm code captured by the system browser, picked up by the app once
                 with lock: c, S["auth_code"] = S.get("auth_code"), None
                 return self.send_json({"code": c})
@@ -1026,7 +1029,7 @@ class H(http.server.BaseHTTPRequestHandler):
         finally:
             with lock: S["chatting"].discard(sid)
 
-    def file(self, path):
+    def file(self, path, csp=None):
         if not os.path.isfile(path): return self.send_json({"error": "not found"}, 404)
         size = os.path.getsize(path); ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
         rng = self.headers.get("Range"); start, end = 0, size - 1; code = 200
@@ -1037,7 +1040,9 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith("text") else ""))
         self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Length", str(end - start + 1))
         if code == 206: self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.send_header("Cache-Control", "no-store"); self.end_headers()
+        self.send_header("Cache-Control", "no-store"); self.send_header("X-Content-Type-Options", "nosniff")
+        if csp: self.send_header("Content-Security-Policy", csp)
+        self.end_headers()
         with open(path, "rb") as f:
             f.seek(start); left = end - start + 1
             while left > 0:

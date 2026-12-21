@@ -18,7 +18,7 @@ background (ensure() starts them whenever something is out of date):
 that the next profile and verdicts learn from.
 Everything is stored in MP_DATA/.focus.json."""
 import os, re, json, time, hashlib, datetime, threading, unicodedata
-import core, memory, todos as TD
+import core, store, memory, todos as TD
 
 FILE = os.path.join(core.DATA, ".focus.json")
 ROLES = ("engineering", "product", "design", "qa", "data", "marketing", "sales", "support", "operations", "leadership", "other")
@@ -160,13 +160,7 @@ def look(d, sid, t, owner_is_me):
 
 def _meetings():
     """Finished meetings and notes (not the sample), newest first."""
-    out = []
-    for x in os.listdir(core.DATA):
-        if x.startswith(".") or not os.path.isdir(core.sdir(x)): continue
-        m = core.read_meta(x) or {}
-        if m.get("status") == "done" and not m.get("sample"): out.append(dict(m, id=x))
-    out.sort(key=lambda m: m.get("started") or m["id"], reverse=True)
-    return out
+    return [m for m in store.meetings() if m.get("status") == "done" and not m.get("sample")]
 
 
 def _is_mine(t, keys): return t.get("mine") if isinstance(t.get("mine"), bool) else TD.is_me(t.get("owner"), keys)

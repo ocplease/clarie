@@ -8,7 +8,7 @@ agents may do (settings.json "agent_access": rw = read & write, ro = read only, 
 Meeting files it reads: meta.json, minutes.json (+ minutes.<lang>.json translations), todos.json, cues.json (+ cues.<lang>.json)."""
 import os, sys, json, re, base64, threading, urllib.request
 import datetime
-import core, agents, memory, focus
+import core, store, agents, memory, focus
 import todos as TD
 
 OUT = sys.stdout                      # main() points sys.stdout at stderr: stdout carries protocol messages only
@@ -47,9 +47,7 @@ def opt(v): return None if unset(v) else v
 
 
 # ------------------------------------------------------------------ reading meetings
-def _j(sid, name, default=None):
-    try: return json.load(open(os.path.join(core.sdir(sid), name), encoding="utf-8"))
-    except Exception: return default
+def _j(sid, name, default=None): return store.read_json(sid, name, default)
 
 
 def meta(sid):
@@ -59,14 +57,7 @@ def meta(sid):
     return m
 
 
-def meetings():
-    out = []
-    for d in os.listdir(core.DATA):
-        if d.startswith(".") or not os.path.isdir(core.sdir(d)): continue
-        m = core.read_meta(d)
-        if m and m.get("id"): out.append(m)
-    out.sort(key=lambda m: m.get("started") or "", reverse=True)
-    return out
+def meetings(): return store.meetings()
 
 
 def base_lang(m): return m.get("base_lang") or "zh"

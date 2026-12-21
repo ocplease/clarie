@@ -21,7 +21,7 @@ The rules the model follows are in SYSTEM: evidence first (a quote and a time fo
 evidence, plans are not completions, and a different system / person / environment is a different task."""
 import os, re, json, datetime, secrets, unicodedata
 from concurrent.futures import ThreadPoolExecutor
-import core, notes, focus, todos as TD
+import core, store, notes, focus, todos as TD
 
 FILE = "todo_updates.json"
 VERSION = 2                   # of todo_updates.json: 2 = has mentions
@@ -83,10 +83,9 @@ def candidates(sid):
     day = TD.meeting_day(this) or datetime.date.today().isoformat()
     oldest = (datetime.date.fromisoformat(day) - datetime.timedelta(days=LOOKBACK_DAYS)).isoformat()
     out = []
-    for d in sorted((x for x in os.listdir(core.DATA) if not x.startswith(".") and x != sid), reverse=True):
-        if not os.path.isdir(core.sdir(d)): continue
-        m = core.read_meta(d) or {}
-        if m.get("status") != "done" or m.get("sample"): continue
+    for m in store.meetings():                 # newest first
+        d = m["id"]
+        if d == sid or m.get("status") != "done" or m.get("sample"): continue
         md = TD.meeting_day(m) or ""
         if md > day or md < oldest: continue
         if md == day and (m.get("started") or "") > (this.get("started") or "~"): continue

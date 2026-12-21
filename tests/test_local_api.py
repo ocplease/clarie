@@ -75,6 +75,17 @@ def test_browser_callback_needs_no_token():
     assert req("POST", "/api/auth/code", {"code": "abcdefgh12345"}, token=False, headers={"Origin": "https://evil.example"})[0] == 403
 
 
+def test_dashboard_has_a_content_security_policy():
+    import core
+    st, body, r = req("GET", "/")
+    c = r.getheader("Content-Security-Policy") or ""
+    assert st == 200 and b"<html" in body.lower()
+    assert "frame-ancestors 'none'" in c and "object-src 'none'" in c
+    connect = next(x for x in c.split("; ") if x.startswith("connect-src"))
+    assert core.CLOUD["supabase_url"] in connect and "'self'" in connect and "https:" not in connect.split()[1:] , connect
+    assert req("GET", "/auth/callback", token=False)[2].getheader("Content-Security-Policy")
+
+
 def test_session_is_an_id_not_a_path():
     assert req("POST", "/api/open", {"session": "../../etc", "what": "folder"})[0] == 404
 
