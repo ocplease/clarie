@@ -1,20 +1,41 @@
 """Live subtitles on Windows use SenseVoice once its model is there; Whisper stays for processing afterwards.
 
 Run: python3 tests/test_live_asr.py   (or pytest). Recognition itself runs when MP_LIVE_ASR_MODEL names a SenseVoice folder."""
-import os, sys, tempfile, types, wave
+import importlib.util, os, sys, tempfile, types, wave
 os.environ["MP_DATA"] = tempfile.mkdtemp()
-os.environ["MP_MODEL_DIR"] = tempfile.mkdtemp()
+os.environ["MP_MODEL_DIR"] = MODEL_DIR = tempfile.mkdtemp()
 MODEL = os.environ.pop("MP_LIVE_ASR_MODEL", None)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
 import numpy as np
 import core, model
 
+# Everything these tests swap out, put back after each test (pytest calls setup_function / teardown_function),
+# so later tests in the same run see the real platform: with IS_WIN left True, file locks on macOS/Linux reach for msvcrt.
+# MODEL_ROOT is set again here because core may have been imported (by another test file) before MP_MODEL_DIR was set above:
+# setup() would then write and delete the .complete marker in the developer's real model folder.
+PATCHED = ((core, "IS_WIN"), (core, "LIVE_ASR_REPO"), (core, "MODEL_ROOT"), (core, "asr_model_path"), (core, "whisper_ok"),
+           (importlib.util, "find_spec"))
+_saved = {}
+
+
+def setup_function(f=None):
+    _saved.update(attrs=[(o, n, getattr(o, n)) for o, n in PATCHED], sv=dict(core._sv), env=os.environ.get("MP_LIVE_ASR"),
+                  find_spec=importlib.util.find_spec)
+    core.MODEL_ROOT = MODEL_DIR
+
+
+def teardown_function(f=None):
+    for o, n, v in _saved.pop("attrs", ()): setattr(o, n, v)
+    core._sv.clear(); core._sv.update(_saved.pop("sv", {}))
+    _saved.pop("find_spec", None); env = _saved.pop("env", None)
+    if env is None: os.environ.pop("MP_LIVE_ASR", None)
+    else: os.environ["MP_LIVE_ASR"] = env
+
 
 def setup(win=True, pref="auto", sherpa=True, sv=False, whisper=False):
     core.IS_WIN = win
     os.environ["MP_LIVE_ASR"] = pref
-    import importlib.util
-    real = getattr(setup, "real", None) or importlib.util.find_spec; setup.real = real
+    real = _saved["find_spec"]
     importlib.util.find_spec = lambda n, *a: (object() if sherpa else None) if n == "sherpa_onnx" else real(n, *a)
     d = core.sensevoice_dir(); os.makedirs(d, exist_ok=True)
     mark = os.path.join(d, ".complete")
@@ -72,7 +93,6 @@ def test_result_mapping():
 def test_recognizes_speech():
     """Needs MP_LIVE_ASR_MODEL=<folder with model.int8.onnx, tokens.txt and en.wav (its test_wavs)> and sherpa-onnx."""
     if not MODEL or not os.path.exists(os.path.join(MODEL, "en.wav")): print("skipped: no MP_LIVE_ASR_MODEL"); return
-    setup.real and setattr(__import__("importlib.util").util, "find_spec", setup.real)
     core.IS_WIN = True; core.LIVE_ASR_REPO = MODEL; core._sv.clear()
     w = wave.open(os.path.join(MODEL, "en.wav"))
     a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
@@ -84,4 +104,8 @@ def test_recognizes_speech():
 
 if __name__ == "__main__":
     for k, f in list(globals().items()):
-        if k.startswith("test_"): f(); print("ok", k)
+        if k.startswith("test_"):
+            setup_function(f)
+            try: f()
+            finally: teardown_function(f)
+            print("ok", k)
