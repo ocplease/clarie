@@ -6,6 +6,8 @@ Run: python3 tests/test_share.py   (or pytest)"""
 import os, sys, json, shutil, tempfile, copy
 os.environ["MP_DATA"] = tempfile.mkdtemp(prefix="clarie-test-")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tmpdata
 import core, notes, share
 import todos as TD
 
@@ -74,8 +76,7 @@ share.rpc, share.call = C.rpc, C.call
 
 
 def setup():
-    for x in os.listdir(core.DATA):
-        p = os.path.join(core.DATA, x); shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+    tmpdata.wipe(core.DATA)        # refuses anything outside the temp directory (never ~/MeetingPilot-Data)
     json.dump({"ui_lang": "en", "profile": {"name": "Alice Chen", "aliases": []}}, open(core.SETTINGS_FILE, "w"))
     os.makedirs(core.sdir(SID))
     W = lambda f, o: core.write_json(os.path.join(core.sdir(SID), f), o)

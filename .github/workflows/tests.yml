@@ -35,8 +35,12 @@ jobs:
           uv venv --python 3.12 .venv
           uv pip install --python .venv/bin/python anthropic av imageio-ffmpeg truststore numpy pytest
 
+      # tests must never see real app data: a temporary MP_DATA and HOME here too (tests/conftest.py also sets its own and
+      # stops the run if core.DATA is outside the temp directory)
       - name: pytest tests/
-        run: .venv/bin/python -m pytest -v tests
+        run: |
+          export MP_DATA="$(mktemp -d)" HOME="$(mktemp -d)"
+          .venv/bin/python -m pytest -v -p no:cacheprovider tests
 
   macos-build:
     name: macos-build
@@ -77,4 +81,5 @@ jobs:
       - name: pytest tests/ (in the venv build.sh made)
         run: |
           uv pip install --python .venv/bin/python pytest
-          .venv/bin/python -m pytest -v tests
+          export MP_DATA="$(mktemp -d)" HOME="$(mktemp -d)"
+          .venv/bin/python -m pytest -v -p no:cacheprovider tests
