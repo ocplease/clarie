@@ -60,7 +60,9 @@ For EACH numbered line output:
 Natural, concise spoken {name}; if a line is already in {name}, keep it. Translate every numbered line, even a short or unfinished
 fragment (translate it as the same fragment). Keep product/code names, abbreviations and person names in their original form.
 No explanations. Output only the <c> elements."""
-    B = 40; out = [""] * len(rows)          # 40 lines per request: fewer round trips than 20 (a 26-min meeting: ~24 s instead of ~31 s)
+    # 40 lines per request: fewer round trips than 20 (a 26-min meeting: ~24 s instead of ~31 s); the user's own agent starts a
+    # process per request: 150
+    B = 150 if core.engine_for()[0] == "agent" else 40; out = [""] * len(rows)
     todo = [i for i in (range(len(rows)) if only is None else only) if 0 <= i < len(rows) and (rows[i].get("orig") or "").strip()]
 
     def one(chunk):
@@ -518,10 +520,11 @@ tag_speakers(rows, VOICE)
 ORIG = core.orig_lang(rows, (core.read_meta(SID) or {}).get("lang") or "en"); BASE = ORIG
 if FOLLOW == ORIG: FOLLOW = None          # "translate" into the language that was spoken: that's the original
 ORIG_NAME = core.lang_name(ORIG)
-# ------------------------------------------------------------------ 2b. credits: charged only once speech was recognized (Clarie cloud; reprocessing is charged again)
+# ------------------------------------------------------------------ 2b. credits: charged only once speech was recognized (Clarie cloud; reprocessing is charged again,
+# but not a retry of a run that already paid for this transcript and then failed: core.charge_meeting_once)
 try:
-    ch = core.charge_meeting(SID, dur / 60.0)
-    if ch: core.update_meta(SID, credits_charged=(core.read_meta(SID) or {}).get("credits_charged", 0) + (ch.get("charged") or 0)); emit(ev="credits", **ch)
+    ch = core.charge_meeting_once(SID, dur / 60.0, core.transcript_key(rows, dur / 60.0))
+    if ch: emit(ev="credits", **ch)
 except core.AuthExpired:
     fail("E_LOGIN_EXPIRED_KEPT")
 except core.CreditError:
@@ -632,7 +635,10 @@ Rules:
 - If the utterance is only noise/filler/hallucination (e.g. a stray "Thank you", keyword lists), return empty <o></o>{"<t></t>" if TARGET else ""}.
 """ + (f"""- <t>: natural, concise spoken {TARGET} for subtitles (if the utterance is already in {TARGET}, keep it). Keep product/code names, abbreviations and person names in original form. No explanations, no notes, no mention of errors.
 """ if TARGET else "- No explanations, no notes, no mention of errors.\n") + """Output only the <c> elements."""
-BATCH = 16
+# 16 lines a request on Clarie's model. The user's own agent (Claude Code, Codex) starts a new process for every request, which
+# takes seconds: much bigger batches, so an hour-long meeting is a handful of runs instead of dozens.
+AGENT_WORK = core.engine_for()[0] == "agent"
+BATCH = 80 if AGENT_WORK else 16
 
 
 def refine_batch(bi):
@@ -765,7 +771,7 @@ else: old_name = None
 new = f"| {date} | {title} | {mmss(dur)} | [{name}.md]({name}.md) | `{final_video.replace(os.path.expanduser('~'), '~') if final_video else '无'}` |"
 core.update_archive_index(drop=[name, old_name], add=new)
 stage("archive", 1.0, name)
-core.update_meta(SID, status="done", error="", title=title, archive=os.path.join(core.ARCHIVE, name + ".md"), final_video=final_video,
+core.update_meta(SID, status="done", error="", charged_run=None, title=title, archive=os.path.join(core.ARCHIVE, name + ".md"), final_video=final_video,
                  orig_lang=ORIG, base_lang=BASE, follow_lang=FOLLOW or ORIG, langs=sorted({ORIG} | ({FOLLOW} if FOLLOW and FOLLOW in mins else set())),
                  finished=datetime.datetime.now().isoformat(timespec="seconds"), process_seconds=round(time.time() - T0))
 if final_video: drop_raw()       # safe now: every stage has finished

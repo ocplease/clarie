@@ -1,5 +1,5 @@
 """Shared helpers for Clarie: paths, LLM access (Clarie cloud by default; your own OpenAI-compatible endpoint or Claude key optional), cloud credits, subtitle writers, events."""
-import os, io, re, json, sys, time, threading, contextlib, subprocess
+import os, io, re, json, sys, time, threading, contextlib, subprocess, hashlib
 import truststore
 truststore.inject_into_ssl()
 IS_WIN = sys.platform == "win32"
@@ -674,6 +674,25 @@ def charge_meeting(sid, minutes):
     not when the user's own agent does it (work_engine)."""
     if not paid_work(): return None
     return with_login(lambda: _charge("mp_consume_credits", {"p_session": sid, "p_minutes": round(minutes, 2)}))
+
+
+def transcript_key(rows, minutes):
+    """What a processing run is charged for: this transcript of this length."""
+    h = hashlib.sha256(json.dumps([[round(r.get("t0", 0), 1), r.get("orig", "")] for r in rows], ensure_ascii=False).encode("utf-8"))
+    return h.hexdigest()[:24] + ":%.1f" % (minutes or 0)
+
+
+def charge_meeting_once(sid, minutes, key):
+    """charge_meeting, unless an earlier run already paid for the same transcript (key) and then failed before it finished
+    (the network went away during the minutes, say): pressing Reprocess then doesn't charge again. A run that finishes clears
+    the mark (meta "charged_run"), so reprocessing a finished meeting is charged as before. Returns charge_meeting's result,
+    or None when nothing was charged."""
+    m = read_meta(sid) or {}
+    if (m.get("charged_run") or {}).get("key") == key:
+        log("credits: already charged for this transcript by a run that didn't finish, not again"); return None
+    ch = charge_meeting(sid, minutes)
+    if ch: update_meta(sid, charged_run={"key": key}, credits_charged=(read_meta(sid) or {}).get("credits_charged", 0) + (ch.get("charged") or 0))
+    return ch
 
 
 # ------------------------------------------------------------------ LLM

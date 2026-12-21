@@ -30,7 +30,7 @@ jobs:
       - name: Python 3.12 with the packages the tests import
         run: |
           uv venv --python 3.12 .venv
-          uv pip install --python .venv/bin/python truststore numpy ruff==0.17.8
+          uv pip install --python .venv/bin/python truststore numpy av imageio-ffmpeg ruff==0.17.8
       - name: Lint (pyflakes)
         run: .venv/bin/ruff check backend tests windows/helpers
       - name: Tests
