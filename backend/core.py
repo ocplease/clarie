@@ -557,9 +557,12 @@ def settings():
 
 
 def save_settings(**kw):
-    s = settings(); s.update(kw)
-    json.dump(s, open(SETTINGS_FILE, "w", encoding="utf-8"), indent=1)
-    return s
+    """Change some settings. The server, live.py, post.py and every agent's MCP server write this file: the change is made
+    under data_lock and the file replaced atomically, so no writer drops another's change or leaves half a file."""
+    with data_lock():
+        s = settings(); s.update(kw)
+        write_json(SETTINGS_FILE, s)
+        return s
 
 
 def _http_json(url, body, headers, timeout=180):
@@ -1189,20 +1192,17 @@ def read_meta(sid):
     except Exception: return None
 
 
-_mlock = threading.Lock()
-
-
 def update_meta(sid, **kw):
-    with _mlock:
+    """Change some of a meeting's meta.json. The server (and its share sync), live.py and post.py all write it while a meeting
+    is recorded or processed: under data_lock, replaced atomically (each writer its own temp file)."""
+    with data_lock():
         m = read_meta(sid) or {"id": sid}
         for k, v in kw.items():
             if k == "stages":
                 if not v: m["stages"] = {}                 # empty dict = reset all stages
                 else: m.setdefault("stages", {}).update(v)
             else: m[k] = v
-        tmp = os.path.join(sdir(sid), "meta.json.tmp")
-        json.dump(m, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-        os.replace(tmp, os.path.join(sdir(sid), "meta.json"))
+        write_json(os.path.join(sdir(sid), "meta.json"), m)
         return m
 
 
@@ -1211,24 +1211,60 @@ def update_meta(sid, **kw):
 # to-dos and minutes: every read-modify-write holds this lock, and files are replaced atomically.
 _LOCK_FILE = os.path.join(DATA, ".write.lock")
 _tlock = threading.Lock()
+_held = threading.local()
 
 
 @contextlib.contextmanager
 def data_lock():
-    """Exclusive lock across threads and processes. Not re-entrant: don't nest."""
+    """Exclusive lock across threads and processes. Re-entrant within a thread: a write that already holds it (a to-do
+    edit that also updates meta.json, say) just goes on."""
+    if getattr(_held, "depth", 0):
+        _held.depth += 1
+        try: yield
+        finally: _held.depth -= 1
+        return
     with _tlock:
         fd = os.open(_LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
         try:
             _lock_fd(fd)
-            yield
+            _held.depth = 1
+            try: yield
+            finally: _held.depth = 0
         finally:
             _unlock_fd(fd); os.close(fd)
 
 
-def write_json(path, obj):
+def write_json(path, obj, indent=1):
+    """Replace a JSON file atomically: readers see the old file or the new one, never half of one."""
     tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f: json.dump(obj, f, ensure_ascii=False, indent=1)
+    with open(tmp, "w", encoding="utf-8") as f: json.dump(obj, f, ensure_ascii=False, indent=indent)
     os.replace(tmp, path)
+
+
+def write_text(path, text):
+    """Replace a text file atomically (archive Markdown, subtitles)."""
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f: f.write(text)
+    os.replace(tmp, path)
+
+
+ARCHIVE_INDEX_HEAD = ["# 会议记录索引(MeetingMinutes)", "",
+                      "> 转写为本地 Whisper 识别 + 大模型精调/翻译,说话人为自动识别(可能有误),人名/缩写可能有误;纪要为自动生成,请以会议原始记录为准。", "",
+                      "| 日期 | 主题 | 时长 | 文件 | 带字幕视频 |", "|---|---|---|---|---|"]
+
+
+def update_archive_index(drop=(), add=None):
+    """The archive's README.md index: one table row per meeting, sorted by date. drop: archive names (without .md) whose rows
+    go; add: a new row. post.py (a finished meeting) and the server (a deleted one) both change it, under data_lock."""
+    rd = os.path.join(ARCHIVE, "README.md")
+    with data_lock():
+        rows = [l for l in open(rd, encoding="utf-8").read().splitlines() if re.match(r"\| 20\d\d-", l)] if os.path.exists(rd) else []
+        rows = [l for l in rows if not any(n and f"({n}.md)" in l for n in drop)]
+        if add: rows.append(add)
+        if not rows and not os.path.exists(rd): return
+        rows.sort(key=lambda l: l.split("|")[1].strip())
+        os.makedirs(ARCHIVE, exist_ok=True)
+        write_text(rd, "\n".join(ARCHIVE_INDEX_HEAD + rows) + "\n\n字幕文件(`.srt`)在 `subtitles/` 下。\n")
 
 
 # ------------------------------------------------------------------ multilingual minutes

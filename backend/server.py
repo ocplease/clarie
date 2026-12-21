@@ -282,10 +282,7 @@ def delete_session(sid):
         name = os.path.basename(arc)[:-3]
         for f in [arc] + [arc[:-3] + f".{l}.md" for l in core.MINUTES_LANGS] + [os.path.join(core.ARCHIVE, "subtitles", name + ".srt")]:
             to_trash(f)
-        rd = os.path.join(core.ARCHIVE, "README.md")
-        if os.path.exists(rd):
-            lines = open(rd, encoding="utf-8").read().splitlines()
-            open(rd, "w", encoding="utf-8").write("\n".join(l for l in lines if f"({name}.md)" not in l) + "\n")
+        core.update_archive_index(drop=[name])
     for i in range(10):
         try: to_trash(core.sdir(sid)); break
         except OSError:           # Windows: a helper of a recording that was just ended can hold a file for a moment
