@@ -130,7 +130,7 @@ def todos_in(m, lang=None, keys=None):
 
 
 def cues_of(sid):
-    return _j(sid, "cues.json") or _j(sid, "live_cues.json") or []
+    return _j(sid, "cues.json") or _j(sid, "live_cues.json") or _j(sid, "live_cues.partial.json") or []
 
 
 def cue_translations(sid, cues):

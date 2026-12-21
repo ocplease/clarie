@@ -79,6 +79,32 @@ def test_session_is_an_id_not_a_path():
     assert req("POST", "/api/open", {"session": "../../etc", "what": "folder"})[0] == 404
 
 
+def test_session_list_reads_meta_only_when_it_changed():
+    import core
+    sid = "20261221-090000"
+    os.makedirs(os.path.join(DATA, sid)); core.update_meta(sid, id=sid, title="A", started="2026-12-21T09:00:00", status="done")
+    reads = []; real = core.read_meta
+    server.core.read_meta = lambda s: (reads.append(s), real(s))[1]
+    try:
+        server.list_sessions(); server.list_sessions()
+        assert reads.count(sid) == 1, reads
+        core.update_meta(sid, title="B")
+        assert next(m for m in server.list_sessions() if m["id"] == sid)["title"] == "B"
+    finally: server.core.read_meta = real
+
+
+def test_export_waits_for_processing_but_not_behind_it():
+    import core
+    sid = "20261221-100000"
+    os.makedirs(os.path.join(DATA, sid)); core.update_meta(sid, id=sid, status="processing", started="2026-12-21T10:00:00")
+    open(os.path.join(DATA, sid, "cues.json"), "w").write("[]"); open(os.path.join(DATA, sid, "clean.mp4"), "wb").write(b"x" * 10)
+    assert req("POST", "/api/burn", {"session": sid})[0] == 409, "its subtitles may be rewritten right now"
+    core.update_meta(sid, status="done")
+    st, _, _ = req("POST", "/api/burn", {"session": sid})
+    assert st == 200 and server.S["export_q"].qsize() == 1 and server.S["post_q"].qsize() == 0
+    assert req("POST", "/api/reprocess", {"session": sid})[0] == 409, "not while it is being exported"
+
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"): f(); print("ok", k)

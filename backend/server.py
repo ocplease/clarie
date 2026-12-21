@@ -51,7 +51,7 @@ def known_sid(sid):
     return valid_sid(sid) and os.path.isdir(core.sdir(sid))
 
 subs, subs_lock = [], threading.Lock()
-S = {"live_proc": None, "live_sid": None, "paused_at": None, "live_cues": {}, "post_q": queue.Queue(), "post_sid": None, "live_status": "", "export": {}, "chatting": set(), "syncing": set(), "notegen": {}}   # export: sid -> progress of a running "Export with subtitles"; chatting: meetings with an Ask Clarie answer in progress
+S = {"live_proc": None, "live_sid": None, "paused_at": None, "live_cues": {}, "post_q": queue.Queue(), "post_sid": None, "export_q": queue.Queue(), "export_sid": None, "live_status": "", "export": {}, "chatting": set(), "syncing": set(), "notegen": {}}   # export: sid -> progress of a running "Export with subtitles"; chatting: meetings with an Ask Clarie answer in progress
 lock = threading.RLock()
 
 
@@ -278,7 +278,8 @@ def delete_session(sid):
     if not known_sid(sid): raise ValueError("not found")
     discard_paused(sid)
     with lock:
-        busy = S["live_sid"] == sid or S["post_sid"] == sid or sid in [x[0] for x in list(S["post_q"].queue)]
+        busy = S["live_sid"] == sid or sid in (S["post_sid"], S["export_sid"]) or \
+            sid in [x[0] for q in (S["post_q"], S["export_q"]) for x in list(q.queue)]
     if busy: raise RuntimeError("BUSY")
     m = core.read_meta(sid) or {}; arc = m.get("archive")
     if arc and os.path.abspath(arc).startswith(os.path.abspath(core.ARCHIVE) + os.sep):
@@ -309,6 +310,21 @@ def post_worker():
         with lock: S["post_sid"] = None
         if m.get("status") == "done" and (m.get("share") or {}).get("id"):     # shared: send the new transcript and minutes up
             threading.Thread(target=share_republish, args=(sid,), daemon=True).start()
+
+
+def export_worker():
+    """"Export with subtitles" (post.py --burn-only) has its own queue: ffmpeg only, no AI, and the meeting itself doesn't change,
+    so a quick export doesn't wait behind an hour-long follow-up of another meeting."""
+    while True:
+        sid, source, *extra = S["export_q"].get()
+        with lock: S["export_sid"] = sid
+        try:
+            p = spawn("post.py", ["--session", sid, "--source", source, "--burn-only", *extra], sid, "export.log")
+            pump(p, sid, on_post)
+        except Exception as e: core.log("export failed", sid, e)
+        finally:
+            with lock: S["export_sid"] = None; S["export"].pop(sid, None)
+            broadcast({"ev": "session_updated", "session": sid})
 
 
 def share_republish(sid):
@@ -359,10 +375,26 @@ def share_action(sid, b):
         core.log("share action failed", a, sid, e); return {"error": "NET_SHARE"}, 502
 
 
+_meta_cache = {}         # sid -> ((mtime_ns, size) of meta.json, its contents): the list is read on every page refresh
+
+
+def cached_meta(sid):
+    """meta.json, read again only when it changed (every writer replaces the file, so its mtime moves)."""
+    try: st = os.stat(os.path.join(core.sdir(sid), "meta.json"))
+    except OSError: _meta_cache.pop(sid, None); return None
+    key = (st.st_mtime_ns, st.st_size)
+    hit = _meta_cache.get(sid)
+    if hit and hit[0] == key: return hit[1]
+    m = core.read_meta(sid)
+    if m is not None: _meta_cache[sid] = (key, m)
+    return m
+
+
 def list_sessions():
     out = []
     for d in sorted(os.listdir(core.DATA), reverse=True):
-        m = core.read_meta(d)
+        if d.startswith("."): continue
+        m = cached_meta(d)
         if m:
             m = dict(m)
             if m.get("status") in ("recording", "paused", "starting", "stopping") and S["live_sid"] != d: m["status"] = "interrupted"
@@ -380,7 +412,7 @@ def session_detail(sid):
         try: return json.load(open(os.path.join(sd, name), encoding="utf-8"))
         except Exception: return default
     cues = j("cues.json", None)
-    if cues is None: cues = S["live_cues"].get(sid) or j("live_cues.json", [])
+    if cues is None: cues = S["live_cues"].get(sid) or j("live_cues.json", None) or j("live_cues.partial.json", [])   # partial: the recording's process died
     if cues and any("<" in (c.get("zh") or "") + (c.get("orig") or "") for c in cues):   # meetings processed before the tolerant parser
         cues = [dict(c, orig=core.clean_sub(c.get("orig") or ""), zh=core.clean_sub(c.get("zh") or "")) for c in cues]
     # languages: minutes.json is in base_lang (the original language; older meetings: Chinese), minutes.<l>.json are translations;
@@ -652,6 +684,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             if p in ("/api/reprocess", "/api/burn") and (core.read_meta(b.get("session")) or {}).get("sample"):
                 return self.send_json({"error": "E_SAMPLE_NO_RECORDING"}, 400)
+            if p in ("/api/reprocess", "/api/add_lang") and b.get("session") in S["export"]:
+                return self.send_json({"error": "BUSY"}, 409)          # its subtitles are being burned into a video right now
             if p == "/api/reprocess":
                 sid = b["session"]; m = core.read_meta(sid) or {}
                 sd = core.sdir(sid); raw = os.path.join(sd, "raw.mp4")
@@ -676,8 +710,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 src = next((f for f in (os.path.join(sd, "clean.mp4"), os.path.join(sd, "raw.mp4"), m.get("source")) if f and os.path.exists(f)), None)
                 if not src: return self.send_json({"error": "E_SOURCE_GONE"}, 400)
                 if sid in S["export"]: return self.send_json({"ok": True})
+                if m.get("status") in ("processing", "recording", "paused", "starting", "stopping"): return self.send_json({"error": "BUSY"}, 409)
                 lang = b.get("lang") if b.get("lang") in core.MINUTES_LANGS else None
-                S["export"][sid] = 0.0; S["post_q"].put((sid, src, "--burn-only", *(["--lang", lang] if lang else [])))
+                S["export"][sid] = 0.0; S["export_q"].put((sid, src, *(["--lang", lang] if lang else [])))
                 broadcast({"ev": "export", "session": sid, "pct": 0.0}); return self.send_json({"ok": True})
             if p == "/api/delete":
                 try: delete_session(str(b.get("session") or ""))
@@ -1058,9 +1093,11 @@ if __name__ == "__main__":
     try: agents.write_launcher()      # keeps connected AI agents pointed at this version of the MCP server
     except Exception as e: print("agent launcher not written:", e, flush=True)
     threading.Thread(target=post_worker, daemon=True).start()
+    threading.Thread(target=export_worker, daemon=True).start()
     model.busy = lambda: S["live_proc"] is not None
     model.on_change = lambda m: broadcast({"ev": "model", "model": m, "asr": core.asr_engine(), "live_engine": core.live_asr_engine()})
-    updater.busy = lambda: S["live_proc"] is not None or S["post_sid"] is not None or not S["post_q"].empty()
+    updater.busy = lambda: S["live_proc"] is not None or S["post_sid"] is not None or not S["post_q"].empty() \
+        or S["export_sid"] is not None or not S["export_q"].empty()
     updater.on_change = lambda u: broadcast({"ev": "update", "update": u})
     if updater.enabled(): threading.Thread(target=updater.loop, daemon=True).start()
     if core.IS_WIN: model.start()      # Windows has no built-in recognizer to fall back on: fetch SenseVoice, then Whisper, right away
