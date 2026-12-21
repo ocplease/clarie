@@ -8,17 +8,25 @@ what a click does:
   the microphone, and is named after the event.
 - a meeting app keeps the mic open for a couple of seconds while nothing is recording -> "Zoom meeting detected  [Not now] [Start]"
   (named after the calendar event happening now, if any). Only a meeting asks (is_call): a call app; a chat app that also
-  records voice messages once it has held the mic for CHAT_AFTER; a browser with a meeting tab in front (window title) or during
-  a calendar meeting; any other app (input methods' voice typing, recorders, dictation...) only during a calendar meeting.
+  records voice messages once it has held the mic for CHAT_AFTER with a call window open, or for VOICE_MAX without one; a
+  browser with a meeting tab in front (window title) or during a calendar meeting; any other app (input methods' voice typing, recorders, dictation...) only during a calendar meeting.
   Start finds that app's meeting window and records it; if the window isn't obvious (several browser windows...), Clarie comes forward with the picker open and that app preselected.
 - the recorded app stops using the mic for a while -> "Meeting ended?  [Keep recording] [Stop & generate notes]"
   (not for an app that never used it during the recording: a video, a webinar you only listen to...)
-"Not now" quiets an app until it releases the mic. Settings: settings.json "auto_detect", "cal_remind", "remind_before"."""
+"Not now" (or letting the bar time out) quiets an app for the rest of that call: until it has been off the mic for RELEASE_GRACE
+(a mute or a device switch is not a new call). Asked again and dismissed again within a day, it stays quiet for an hour, then
+until midnight (SNOOZE_BACKOFF), and these survive a restart (settings.json "detect_snooze").
+Settings: settings.json "auto_detect", "cal_remind", "remind_before"."""
 import os, json, re, threading, subprocess, time, datetime
 import core
 
 START_AFTER = 2.0       # seconds an app must hold the mic before we ask (skips a quick mic check)
 CHAT_AFTER = 15.0       # chat apps also use the mic for voice messages: a call holds it longer
+VOICE_MAX = 65.0        # ...but a voice message lasts at most 60 s: without a call window, a chat app asks only after this
+RELEASE_GRACE = 120.0   # an app off the mic for less than this is still on the same call (mute, device switch, audio restart)
+BLIP = 5.0              # an unanswered start bar stays up through mic gaps shorter than this
+SNOOZE_BACKOFF = [0, 3600]   # a 2nd "Not now" for the same app within SNOOZE_WINDOW: quiet 1 h; a 3rd or later: until midnight
+SNOOZE_WINDOW = 24 * 3600
 END_AFTER = 10.0        # seconds the recorded app has been off the mic before we ask whether the meeting ended
 EARLY = 10 * 60         # a calendar meeting counts as "now" from 10 min before its start until its end
 LATE_REMIND = 5 * 60    # still remind about a meeting that started up to 5 min ago (e.g. Clarie was just opened)
@@ -88,6 +96,14 @@ TEXT = {
 }
 
 
+def load_snoozes():
+    s = core.settings().get("detect_snooze")
+    return s if isinstance(s, dict) else {}
+
+
+def save_snoozes(s): core.save_settings(detect_snooze=s)
+
+
 def enabled(): return core.settings().get("auto_detect", True) is not False
 
 
@@ -151,7 +167,10 @@ class Detector:
         self.apps = {}            # bundle -> app info, apps using the mic now
         self.since = {}           # bundle -> when it started using the mic
         self.precise = True       # False: macOS < 14.2, we only know "someone is using the mic" + the frontmost app
-        self.snoozed = set()      # "Not now" until the app releases the mic
+        self.snoozed = {}         # bundle -> quiet until (also while it is on the mic, or was off it for < RELEASE_GRACE)
+        self.dismissals = {}      # bundle -> {"n": "Not now" count, "at": last one, "until": ...}: backoff, kept in settings.json
+        self.off_mic = {}         # bundle -> when it left the mic
+        self.last_start = None    # the app the last start bar asked about (a click can arrive just after the bar went away)
         self.prompt = None        # {"tag": "start"|"end"|"remind", "app": {...}, "event": {...}|None}
         self.off_since = None     # when the recorded app stopped using the mic
         self.end_dismissed = False
@@ -162,7 +181,36 @@ class Detector:
         self.reminded = set()     # event ids already reminded about
         self.armed = {}           # event id -> event: record automatically when its meeting opens the mic
         self.stopped = False
-        self.browser_seen = {}    # bundle -> (when checked, its meeting window or None): browser window titles, checked every few s
+        self.browser_seen = {}    # bundle -> (when checked, its meeting window or None): browser / chat window titles, checked every few s
+        now = time.time()
+        try:
+            for b, d in load_snoozes().items():
+                d = {"n": int(d.get("n", 0)), "at": float(d.get("at", 0)), "until": float(d.get("until", 0))}
+                if now - d["at"] < SNOOZE_WINDOW or d["until"] > now:
+                    self.dismissals[b] = d
+                    if d["until"] > now: self.snoozed[b] = d["until"]
+        except Exception as e: core.log("detect snooze state unreadable:", repr(e))
+
+    # -------------------------------------------------------------- "Not now"
+    def is_snoozed(self, b, now):
+        if b not in self.snoozed: return False
+        if now < self.snoozed[b] or b in self.apps or now - self.off_mic.get(b, 0) < RELEASE_GRACE: return True
+        del self.snoozed[b]
+        return False
+
+    def snooze(self, b, now, dismissed=False):
+        """Quiet app b for this call; dismissed (Not now / timeout): also back off if the user keeps saying no."""
+        until = now
+        if dismissed:
+            d = self.dismissals.get(b) or {"n": 0, "at": 0}
+            n = d["n"] + 1 if now - d["at"] < SNOOZE_WINDOW else 1
+            if n - 1 < len(SNOOZE_BACKOFF): until = now + SNOOZE_BACKOFF[n - 1]
+            else: until = datetime.datetime.combine(datetime.date.fromtimestamp(now) + datetime.timedelta(days=1), datetime.time()).timestamp()
+            self.dismissals[b] = {"n": n, "at": now, "until": until}
+            self.dismissals = {k: v for k, v in self.dismissals.items() if now - v["at"] < SNOOZE_WINDOW or v["until"] > now}
+            try: save_snoozes(self.dismissals)
+            except Exception as e: core.log("detect snooze state not saved:", repr(e))
+        self.snoozed[b] = max(self.snoozed.get(b, 0), until)
 
     # -------------------------------------------------------------- helper process
     def run(self):
@@ -243,9 +291,10 @@ class Detector:
                     apps = {f["bundle"]: f}          # older macOS: the mic is busy and a call app is in front
                 now = time.time()
                 for b in apps:
-                    self.since.setdefault(b, now)
+                    if b in self.off_mic: self.is_snoozed(b, now)        # back on the mic after a long gap: a new call, the snooze is over
+                    self.since.setdefault(b, now); self.off_mic.pop(b, None)
                 for b in list(self.since):
-                    if b not in apps: self.since.pop(b, None); self.snoozed.discard(b)
+                    if b not in apps: self.since.pop(b, None); self.off_mic[b] = now      # a snooze outlives short gaps (is_snoozed)
                 self.apps = apps
             self.evaluate()
         elif k == "calendar":
@@ -329,19 +378,21 @@ class Detector:
                 return
             self.off_since = None; self.rec_on_mic = False
             if self.rec_app:      # a recording just ended (stopped, or failed) while its app may still be on the call: don't offer it again
-                if self.rec_app in self.apps: self.snoozed.add(self.rec_app)
+                if self.rec_app in self.apps: self.snooze(self.rec_app, now)
                 self.rec_app = None
             if self.prompt and self.prompt["tag"] == "end": self.hide()
-            if self.prompt and self.prompt["tag"] == "start" and self.prompt["app"]["bundle"] not in self.apps: self.hide()   # the call ended unanswered
+            if self.prompt and self.prompt["tag"] == "start":      # the call ended unanswered (not a short gap: a mute, a device switch)
+                b = self.prompt["app"]["bundle"]
+                if b not in self.apps and now - self.off_mic.get(b, 0) >= BLIP: self.hide()
             if enabled():
-                ready = [a for b, a in self.apps.items() if b not in self.snoozed and self.is_call(a, now)]
+                ready = [a for b, a in self.apps.items() if not self.is_snoozed(b, now) and self.is_call(a, now)]
                 if ready and (not self.prompt or self.prompt["tag"] == "remind"):
                     ready.sort(key=lambda a: (a["bundle"] not in MEETING_APPS, a["bundle"] in BROWSERS))   # real call apps first
                     app = ready[0]; ev = self.event_now(app["bundle"], now)
                     # the user asked to record this meeting, and this is the app its link opens (any call app if it has no link)
                     if ev and ev["id"] in self.armed and (not ev["apps"] or app["bundle"] in ev["apps"]):
                         auto = (app, ev)         # the user asked to record this meeting: start without asking
-                        self.snoozed.add(app["bundle"])      # no "start" bar for it while that recording starts
+                        self.snooze(app["bundle"], now)      # no "start" bar for it while that recording starts
                     else:
                         if self.prompt: self.hide()          # the meeting is starting: the reminder gives way to the record prompt
                         self._ask_start(L, app, ev)
@@ -353,14 +404,20 @@ class Detector:
         b, held = a["bundle"], now - self.since.get(a["bundle"], now)
         if held < START_AFTER: return False
         if b in BROWSERS:
-            if self.event_now(b, now): return True
-            t, w = self.browser_seen.get(b, (0, None))
-            if now - t >= 5:            # listing windows isn't free: look again every 5 s while the browser holds the mic
-                self.browser_seen[b] = (now, w)          # first, so a tick meanwhile doesn't list the windows again
-                w = self.find_window(a, strict=True); self.browser_seen[b] = (now, w)
-            return bool(w)
-        if b in MEETING_APPS: return b not in VOICE_NOTES or held >= CHAT_AFTER
+            return bool(self.event_now(b, now)) or bool(self._call_window(a, now))
+        if b in VOICE_NOTES:            # a voice message (<= 60 s) or voice typing: ask only with a call window, or once it's surely a call
+            return held >= CHAT_AFTER and (held >= VOICE_MAX or bool(self.event_now(b, now)) or bool(self._call_window(a, now)))
+        if b in MEETING_APPS: return True
         return bool(self.event_now(b, now))     # an app we don't know: only while a calendar meeting is on
+
+    def _call_window(self, a, now):
+        """The app's window whose title looks like a meeting/call, or None. Listing windows isn't free: looked up every 5 s at most."""
+        b = a["bundle"]
+        t, w = self.browser_seen.get(b, (0, None))
+        if now - t >= 5:
+            self.browser_seen[b] = (now, w)          # first, so a tick meanwhile doesn't list the windows again
+            w = self.find_window(a, strict=True); self.browser_seen[b] = (now, w)
+        return w
 
     def _ask_start(self, L, app, ev):
         if ev:
@@ -372,6 +429,7 @@ class Detector:
             if app["bundle"] in BROWSERS:
                 w = self.find_window(app, strict=True)
                 if w: title, sub = L["detected"], meeting_label(w.get("title") or "") or app_name(app)
+        self.last_start = app["bundle"]
         self.show("start", app, title, sub, L["start"], L["later"], event=ev)
 
     def _recording(self, L, now):
@@ -411,8 +469,13 @@ class Detector:
         # starting or saving a recording) takes a while, and the 1 s tick must not ask the same question again meanwhile.
         with self.lock:
             p, self.prompt = self.prompt, None
-            if not p or p["tag"] != tag: return
-            if tag == "start": self.snoozed.add(p["app"]["bundle"])     # until the app releases the mic (a recording also keeps it)
+            if not p or p["tag"] != tag:
+                # "Not now" on a start bar that went away just before the click: still a no to that app
+                if tag == "start" and action != "primary" and self.last_start and not p: self.snooze(self.last_start, time.time(), dismissed=True)
+                self.last_start = None
+                return
+            self.last_start = None
+            if tag == "start": self.snooze(p["app"]["bundle"], time.time(), dismissed=action != "primary")   # for this call at least
             elif tag == "end": self.end_dismissed = True                # until the recorded app is back on the mic
         app, ev = p["app"], p.get("event")
         if tag == "start":
