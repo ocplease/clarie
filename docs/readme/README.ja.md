@@ -12,10 +12,10 @@
   <sub><a href="../../README.md">English</a> · <a href="README.zh-CN.md">中文</a></sub>
 </p>
 
-<h2 align="center">どの会議アプリにも、リアルタイム翻訳字幕を。<br/>終わればすぐ議事録と To-do。ボットは会議に参加しません。</h2>
+<h2 align="center">どの会議アプリにも、リアルタイム翻訳字幕を。<br/>終わったら議事録と To-do。ボットは会議に参加しません。</h2>
 
 <p align="center">
-  Clarie は <b>macOS と Windows</b> 向けの無料・オープンソースのデスクトップアプリです。Zoom、Teams、Meet、Feishu、Tencent Meeting など、どのウィンドウの音声でも聞き取り、話し手から 1〜2 秒遅れで原文と訳文を表示します。通話が終わると、二か国語字幕付きの動画、議事録、To-do にまとめます。議事録・To-do・チャットは<b>手元の Claude Code や Codex</b> で動かせるので、アカウントもクレジットも要りません。
+  Clarie は <b>macOS と Windows</b> 向けの無料・オープンソースのデスクトップアプリです。Zoom、Teams、Meet、Feishu、Tencent Meeting など、どのウィンドウの音声でも聞き取り、話し手から 1〜2 秒遅れで原文と訳文を表示します。通話が終わると、二か国語字幕付きの動画、議事録、To-do にまとめます。議事録・To-do・チャットは<b>手元の Claude Code や Codex</b> で動かせるので、Clarie のアカウントもクレジットも要りません。
 </p>
 
 <h3 align="center"><a href="https://clarie.card0.app/download"><ins>Mac 版をダウンロード</ins></a> &nbsp;·&nbsp; <a href="https://clarie.card0.app/download/windows"><ins>Windows 版をダウンロード</ins></a> &nbsp;·&nbsp; <a href="#ソースからビルド"><ins>ソースからビルド →</ins></a></h3>
@@ -33,7 +33,7 @@
 
 - **会議に何も参加しません。** OS からウィンドウと音声を直接取り込むので、参加者一覧にボットは現れず、プラグインもカレンダー連携も不要です。
 - **話している最中に字幕。会議後の文字起こしだけではありません。** どのアプリの上にも字幕バーが浮かび、原文と訳文を表示。途中で言語が切り替わっても追従します。
-- **あなたのマシン、あなたの AI。** Apple シリコンでは Whisper を GPU で、Windows では SenseVoice を CPU でローカル実行します。議事録・To-do・チャットは手元の Claude Code や Codex で動かせます。リアルタイム翻訳には高速なモデルが必要なため、Clarie クラウド(無料プランあり)か、ご自身の OpenAI 互換エンドポイントを使います。
+- **あなたのマシン、あなたの AI。** 音声認識は既定でデバイス上で動きます。メモリ 16 GB 以上の Apple シリコン Mac では Whisper を GPU で(それ以外は macOS 内蔵の認識機能)、Windows では SenseVoice を CPU で実行します。議事録・To-do・チャットは手元の Claude Code や Codex で動かせます。リアルタイム翻訳には高速なモデルが必要なため、Clarie クラウド(無料プランあり)か、ご自身の OpenAI 互換エンドポイントを使います。
 - **ファイルはあなたのもの。** 会議ごとにローカルの Markdown として保存され、字幕付き MP4 と SRT/ASS も書き出せます。
 - **エージェントに開かれています。** 内蔵 MCP サーバーで、Claude Code、Codex、Cursor などが会議や To-do を読み書きできます。
 
@@ -42,19 +42,19 @@
 | | Clarie | Otter | Granola | Feishu 妙記 | 通義聴悟 |
 |---|---|---|---|---|---|
 | 記録できるもの | どの会議アプリ・ウィンドウでも、ボットなし | デスクトップアプリはボットなしで録音。カレンダー連携の Notetaker を Zoom、Teams、Meet に参加させることも可能 | どの会議アプリでも、ボットなし | Feishu 会議の録画、スマホ録音、アップロードした音声・動画 | リアルタイム記録、アップロードした音声・動画 |
-| 話しながら翻訳 | ✅ 英・中・日を聞き取り、字幕は 17 言語 | | | | ✅ 中国語 ↔ 英語 |
+| 翻訳 | ✅ 話しながらリアルタイム:英・中・日を聞き取り、字幕は 17 言語 | | | 妙記の文字起こしを翻訳(19 言語) | ✅ 中国語 ↔ 英語のリアルタイム翻訳 |
 | 音声認識をデバイス上で実行 | ✅ | | | | |
 | ノートの保存先 | 自分のディスク:Markdown、MP4、SRT/ASS | | 既定は Granola のクラウド。音声は文字起こし後に削除 | | |
 | オープンソース | ✅ MIT | | | | |
 
-<sub>空欄は公式ページに記載がないことを示し、機能がないという意味ではありません。2026-12-21 に以下の公式ページで確認:<a href="https://otter.ai">otter.ai</a>、<a href="https://otter.ai/integrations/desktop">Otter デスクトップ</a>、<a href="https://www.granola.ai/blog/granola-for-windows-setup-teams-and-zoom-capture-and-what-it-controls">Granola for Windows</a>、<a href="https://www.feishu.cn/content/article/7578773484596153570">Feishu 妙記</a>、<a href="https://tingwu.aliyun.com/home">通義聴悟</a>、<a href="https://tingwu.aliyun.com/helpcenter/d1d179">聴悟の翻訳ヘルプ</a>。誤りがあればお知らせください。</sub>
+<sub>空欄は公式ページに記載がないことを示し、機能がないという意味ではありません。2026-12-21 に以下の公式ページで確認:<a href="https://otter.ai">otter.ai</a>、<a href="https://otter.ai/integrations/desktop">Otter デスクトップ</a>、<a href="https://www.granola.ai/blog/granola-for-windows-setup-teams-and-zoom-capture-and-what-it-controls">Granola for Windows</a>、<a href="https://www.feishu.cn/content/article/7578773484596153570">Feishu 妙記</a>、<a href="https://tingwu.aliyun.com/helpcenter/de3d44">通義聴悟の紹介</a>、<a href="https://tingwu.aliyun.com/helpcenter/d1d179">聴悟の翻訳ヘルプ</a>。誤りがあればお知らせください。</sub>
 
 Clarie が聞き取れる言語は**英語・中国語・日本語**(文の途中での切り替えも可)で、17 言語に翻訳できます。ほかの話し言葉が必要なら [Issue](https://github.com/ocplease/clarie/issues) でお知らせください。
 
 ## クイックスタート
 
 1. **インストール**:[Mac 版](https://clarie.card0.app/download)(macOS 15 以降、Apple シリコン)または [Windows 版](https://clarie.card0.app/download/windows)(Windows 10/11 64 ビット)をダウンロード。
-2. **AI を選ぶ**:Claude Code か Codex が入っていれば自動で見つけ、議事録・To-do・チャットに使います(サインイン不要)。リアルタイム翻訳字幕には Clarie クラウドへのサインイン(無料プランで月約 3 回)か、ご自身の OpenAI 互換エンドポイントの設定が必要です。
+2. **AI を選ぶ**:Claude Code か Codex が入っていて、サインインしていなければ、議事録・To-do・チャットにそれを使います。リアルタイム翻訳字幕には Clarie クラウドへのサインイン(無料プランで月約 3 回)か、ご自身の OpenAI 互換エンドポイントの設定が必要です。サインイン後は、設定で Claude Code か Codex を選ばない限り、議事録も Clarie クラウドが作ります。
 3. **会議に参加**:Zoom、Teams、Meet、FaceTime、Slack がマイクを使い始めると、Clarie が録画を提案します。字幕はすぐに表示され、通話が終わると議事録と To-do が届きます。
 
 ## 機能
@@ -181,7 +181,7 @@ MCP でも連携できます:
 - **macOS**:[Clarie.dmg をダウンロード](https://clarie.card0.app/download)。macOS 15 以降、Apple シリコン(M1 以降)が必要です。
 - **Windows**:[Clarie-Setup.exe をダウンロード](https://clarie.card0.app/download/windows)。Windows 10 / 11(64 ビット)、メモリ 8 GB が必要です。管理者権限は不要です。
 
-アプリ内で自動更新されます。Claude Code か Codex があれば、議事録・To-do・チャットはサインイン不要です。リアルタイム翻訳字幕には Clarie クラウド(無料プランで月約 3 回)か、ご自身の OpenAI 互換エンドポイントが必要です。
+アプリ内で自動更新されます。Claude Code か Codex があれば、議事録・To-do・チャットはサインイン不要です(サインイン済みの場合は設定で選択)。リアルタイム翻訳字幕には Clarie クラウド(無料プランで月約 3 回)か、ご自身の OpenAI 互換エンドポイントが必要です。
 
 ---
 
@@ -217,7 +217,9 @@ PowerShell 7、[uv](https://docs.astral.sh/uv/)、.NET SDK、Inno Setup 6 が必
 <details>
 <summary><b>本当に無料? クラウドで動くのは何?</b></summary>
 
-アプリは MIT ライセンスです。音声認識はデバイス上で動きます。議事録・To-do・チャットは手元の Claude Code や Codex(既存のサブスクリプションのまま、追加料金なし)で動かせます。リアルタイム字幕の翻訳には高速なモデルが必要なため、Clarie クラウド(無料プランで月約 3 回)か、ご自身の OpenAI 互換エンドポイント(`MP_LLM_*` 環境変数、[CONTRIBUTING.md](../../CONTRIBUTING.md) 参照)を使います。どちらもない場合、リアルタイム字幕は原文のみで、訳文は通話後に作られます。
+アプリは MIT ライセンスです。音声認識は既定でデバイス上で動きます(メモリ 16 GB 以上の Apple シリコン Mac では Whisper、それ以外は macOS 内蔵の認識機能、Windows では SenseVoice)。クラウド認識は任意です。議事録・To-do・チャットは手元の Claude Code や Codex(既存のサブスクリプションのまま、Clarie のクレジット不要)で動かせます。Clarie クラウドにサインインしている場合は設定で選んでください。リアルタイム字幕の翻訳には高速なモデルが必要なため、Clarie クラウド(無料プランで月約 3 回)か、ご自身の OpenAI 互換エンドポイント(`MP_LLM_*` 環境変数、[CONTRIBUTING.md](../../CONTRIBUTING.md) 参照)を使います。どちらもない場合、リアルタイム字幕は原文のみで、訳文は通話後に作られます。Clarie クラウドでは、クラウド音声認識と追加言語の議事録にクレジットを使います。
+
+AI の処理を担うもの(Claude Code、Codex、ご自身のエンドポイント、Clarie クラウド)には書き起こしのテキストと、既定では話者名を読み取るための会議ウィンドウのスクリーンショットが送られます。Claude Code と Codex はそれぞれのサービスに送信します。スクリーンショットは設定でオフにできます。
 </details>
 
 <details>
@@ -229,18 +231,18 @@ PowerShell 7、[uv](https://docs.astral.sh/uv/)、.NET SDK、Inno Setup 6 が必
 <details>
 <summary><b>Intel Mac や Linux で動きますか?</b></summary>
 
-まだです。macOS ではローカルの Whisper のために Apple シリコン(M1 以降)が必要です。Linux は未対応で、コントリビュートを歓迎します。
+ダウンロード版は Apple シリコン(M1 以降)専用です。Intel Mac では[ソースからビルド](#ソースからビルド)でき、音声認識には macOS 内蔵の認識機能を使います。Linux は未対応で、コントリビュートを歓迎します。
 </details>
 
 <details>
 <summary><b>対応言語は?</b></summary>
 
-聞き取り:英語・中国語・日本語(混在も可)。字幕と議事録:簡体字中国語、繁體中文、English、日本語、한국어、Español、Français、Deutsch、Português、Italiano、Русский、العربية、हिन्दी、ไทย、Tiếng Việt、Bahasa Indonesia、Türkçe。
+聞き取り:英語・中国語・日本語(混在も可)。字幕と議事録:简体中文、繁體中文、English、日本語、한국어、Español、Français、Deutsch、Português、Italiano、Русский、العربية、हिन्दी、ไทย、Tiếng Việt、Bahasa Indonesia、Türkçe。
 </details>
 
 ## プライバシー
 
-- Apple シリコンでは音声認識を Mac 上だけで完結できます。認識したテキストは、翻訳と議事録のために選んだエージェント(Claude Code、Codex、Clarie クラウド)へ送られます。
+- 音声認識は既定でデバイス上で動きます。リアルタイム翻訳では、認識したテキストが Clarie クラウドかご自身の OpenAI 互換エンドポイントへ送られます。議事録・To-do・チャットでは、書き起こしと、既定で有効な会議ウィンドウのスクリーンショット(話者名の読み取り用、設定でオフにできます)が、選んだ AI(Claude Code や Codex はそれぞれのサービス、ご自身のエンドポイント、Clarie クラウド)へ送られます。
 - 録画、書き起こし、議事録はローカルの `~/MeetingPilot-Data` とアーカイブフォルダに保存されます。
 - 録画の前に、会社や参加者のルールで許可されているか確認してください。
 
