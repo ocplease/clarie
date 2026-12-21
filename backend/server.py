@@ -1,7 +1,7 @@
 """Clarie backend: local HTTP API + SSE for the dashboard. Spawns live.py (recording/live subtitles) and post.py (refine/minutes)."""
 import http.server, socketserver, json, os, sys, threading, subprocess, queue, signal, time, re, mimetypes, datetime, urllib.parse
 import shutil, shlex
-import core, model, sample, updater, agents, detect, chat, memory, todo_sync, speakers, notes, focus
+import core, model, sample, updater, agents, detect, chat, memory, todo_sync, speakers, notes, focus, share
 import todos as TD
 
 PORT = int(os.environ.get("MP_PORT", "8765"))
@@ -266,6 +266,56 @@ def post_worker():
             broadcast({"ev": "error", "session": sid, "msg": (core.read_meta(sid) or {}).get("error", "处理失败")})
         broadcast({"ev": "session_updated", "session": sid})
         with lock: S["post_sid"] = None
+        if m.get("status") == "done" and (m.get("share") or {}).get("id"):     # shared: send the new transcript and minutes up
+            threading.Thread(target=share_republish, args=(sid,), daemon=True).start()
+
+
+def share_republish(sid):
+    try: share.publish(sid)
+    except Exception as e: core.log("share: pushing the reprocessed meeting failed", sid, e); share.kick(sid)
+
+
+# Share meeting (web/share-dialog.js): what the dialog asks for, by meeting here. The meeting is put in the cloud only when
+# it is first shared with someone, its link is first copied, or what is shared is first set.
+SHARE_ACTIONS = ("invite", "resend", "member", "share_again", "link", "include", "revoke")
+
+
+def share_action(sid, b):
+    a = b.get("action")
+    m = core.read_meta(sid) or {}
+    me = {"user_id": (core.auth() or {}).get("user_id"), "email": (core.auth() or {}).get("email"), "name": TD.profile().get("name") or ""}
+    try:
+        if a == "get":
+            bd = share.bundle(sid)
+            return {"shared": bool(bd), "me": me, **(bd or {})}, 200
+        if m.get("sample") or (m.get("kind") != "note" and m.get("status") != "done"): return {"error": "BUSY"}, 409
+        published = False
+        if a == "publish" or (a in ("invite", "link", "include") and not (share.info(sid) or {}).get("id")):
+            share.publish(sid); published = True
+        s = share.info(sid) or {}
+        if a == "publish":
+            bd = share.bundle(sid)
+            broadcast({"ev": "session_updated", "session": sid})
+            return {"meeting": bd["meeting"], "members": bd["members"]}, 200
+        if a not in SHARE_ACTIONS or not s.get("id"): return {"error": "bad request"}, 400
+        body = {k: v for k, v in b.items() if k not in ("session", "action", "meeting")}
+        r = share.call(a, meeting=s["id"], **body) or {}
+        if a == "revoke": share.forget(sid)
+        elif a == "include" and (r.get("include") or {}).get("video") and share.video_file(sid):
+            bd = share.bundle(sid)
+            if bd and bd["meeting"].get("video_status") == "none": share.upload_video(sid)
+        if published: r["meeting"] = share.bundle(sid)["meeting"]
+        share.kick(sid)
+        broadcast({"ev": "session_updated", "session": sid})
+        return r, 200
+    except share.ShareError as e:
+        out = {"error": e.code}
+        if e.data.get("latest"): out["latest"] = e.data["latest"]
+        return out, e.status if e.status < 500 else 502
+    except core.AuthExpired:
+        return {"error": "SIGN_IN"}, 401
+    except Exception as e:
+        core.log("share action failed", a, sid, e); return {"error": "NET_SHARE"}, 502
 
 
 def list_sessions():
@@ -638,12 +688,18 @@ class H(http.server.BaseHTTPRequestHandler):
                     except ValueError as e: return self.send_json({"error": str(e)}, 400)
                 else: return self.send_json({"error": "bad request"}, 400)
                 return self.send_json({"enabled": memory.enabled(), "facts": memory.facts()})
+            if p == "/api/share":          # Share meeting: the dialog's actions (share.py keeps the cloud copy in step)
+                sid = str(b.get("session") or "")
+                if not re.fullmatch(r"[\w\-]+", sid) or not os.path.isdir(core.sdir(sid)): return self.send_json({"error": "not found"}, 404)
+                if not share.signed_in(): return self.send_json({"error": "SIGN_IN"}, 401)
+                return self.send_json(*share_action(sid, b))
             if p == "/api/todo":           # the To-do list's edits: check off / reopen, take it ("me") / give it back (""), edit, add, delete
                 sid = str(b.get("session") or "")
                 if not re.fullmatch(r"[\w\-]+", sid) or not os.path.isdir(core.sdir(sid)): return self.send_json({"error": "not found"}, 404)
                 m = core.read_meta(sid) or {}
                 act = b.get("action")
                 if act in ("add", "delete", "edit") and m.get("status") in todo_sync.BUSY: return self.send_json({"error": "BUSY"}, 409)
+                if (m.get("share") or {}).get("id"): share.kick(sid)      # shared: the edit below goes up shortly
                 if act == "delete":
                     try: gone = TD.delete(sid, b.get("id"))
                     except KeyError: return self.send_json({"error": "not found"}, 404)
@@ -690,6 +746,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if not re.fullmatch(r"[\w\-]+", sid) or not os.path.isdir(core.sdir(sid)): return self.send_json({"error": "not found"}, 404)
                 if a == "save":
                     m = notes.save(sid, b.get("text"), b.get("title"), b.get("lang"))
+                    if (m.get("share") or {}).get("id"): share.kick(sid)
                     if "title" in b: broadcast({"ev": "note_title", "session": sid, "title": m.get("title") or ""})
                     return self.send_json({"ok": True, "meta": m})
                 if a == "generate":
@@ -952,5 +1009,6 @@ if __name__ == "__main__":
     if updater.enabled(): threading.Thread(target=updater.loop, daemon=True).start()
     if core.IS_WIN: model.start()      # Windows has no built-in recognizer to fall back on: fetch Whisper in the background right away
     threading.Thread(target=DET.run, daemon=True).start()
+    share.start(broadcast)       # shared meetings: keep them in step with their cloud copy
     print(f"Clarie backend on http://127.0.0.1:{PORT}  data={core.DATA}  archive={core.ARCHIVE}  llm={core.llm_mode()}", flush=True)
     Srv(("127.0.0.1", PORT), H).serve_forever()

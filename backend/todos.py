@@ -227,3 +227,30 @@ def delete(sid, key):
         gone = items.pop(i)
         core.write_json(os.path.join(core.sdir(sid), "todos.json"), items)
         return gone
+
+
+def upsert(sid, tid, fields):
+    """Write a to-do as the shared copy of its meeting has it (share.py): change the one with this id, or add it."""
+    fields = {k: v for k, v in fields.items() if k != "id"}
+    load(sid)
+    with core.data_lock():
+        items = _read(sid)
+        i = next((n for n, x in enumerate(items) if x.get("id") == tid), None)
+        shared = {k: v for k, v in fields.items() if k in ("task", "owner", "due", "priority", "context")}
+        if i is None:
+            t = dict({"task": "", "owner": core.KEEP, "due": core.KEEP, "priority": "中", "ts": "", "context": "", "done": False},
+                     **fields, id=tid, added_by="shared")
+            t["mine"] = is_me(t.get("owner"))
+            for f, mn in minutes_versions(sid):
+                ai = mn.setdefault("action_items", [])
+                if len(ai) == len(items): ai.append({k: t.get(k) for k in ("task", "owner", "due", "priority", "ts", "context")}); core.write_json(os.path.join(core.sdir(sid), f), mn)
+            items.append(t); i = len(items) - 1
+        else:
+            if shared:
+                for f, mn in minutes_versions(sid):
+                    ai = mn.get("action_items") or []
+                    if len(ai) == len(items): ai[i].update(shared); core.write_json(os.path.join(core.sdir(sid), f), mn)
+            items[i].update(fields)
+            if "owner" in fields: items[i]["mine"] = is_me(fields["owner"])
+        core.write_json(os.path.join(core.sdir(sid), "todos.json"), items)
+        return i, items[i]

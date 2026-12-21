@@ -117,6 +117,12 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 - 会议内容会发送给所选智能体使用的 AI 服务(Anthropic、OpenAI 或 Clarie 云端)。
 
 
+## 共享会议(邀请别人查看/编辑一场会议)
+会议页顶部的「共享」打开共享对话框(`web/share-dialog.js`,和 clarie-cloud `site/public/m/share-dialog.js` 是同一个文件,改一处要同步另一处),做法和 Orca 的「与队友分享」一样:输入邮箱变成标签、选「可编辑 / 可查看」、确认这会给对方什么权限;列表里能看到每个人的状态(待接受、邮件尚未发送 → 重新发送、已拒绝 → 再次共享),所有者还能设置链接权限、共享哪些内容(纪要 / 待办 / 逐字稿 / 录像 / 允许下载)和停止共享。被邀请的人在网页 `clarie.card0.app/m/<id>`(手机上也能用)打开;侧栏「与我共享」打开 `clarie.card0.app/m/`。
+- 第一次邀请、复制链接或设置共享内容时,`backend/share.py` 把会议放到云端(纪要每种语言一份、待办、逐字稿、纪要原文;打开「录像」时分块上传 `clean.mp4`)。共享期间大家改的是云端那份;`share.py` 在后台每 15 秒问一次云端有没有变化,把别人的修改写回本地的 `todos.json`、笔记文件和 `meta.json`(网页上改了标题就设 `title_set`,会议页显示这个标题),本地的修改(待办、笔记、标题)几秒内送上去。
+- 不会丢修改:`meta.json` 的 `share` 记着上次同步时每条待办的字段和版本、每种语言笔记的版本和哈希。待办只送改了的字段(云端逐字段合并,两人改同一条的不同字段都保留);笔记带着起始版本保存,云端逐行三方合并,真冲突时云端保留对方的版本,本地的文字另存为会议文件夹里的 `notes.<lang>.mine.md` 并提示。重新处理完的共享会议会把新的逐字稿和纪要再推上去。
+- 本地接口:`POST /api/share {session, action}`,action 是 `get`、`publish`,或转给云端 `mp-share` 的 `invite` / `resend` / `member` / `share_again` / `link` / `include` / `revoke`。测试:`python3 tests/test_share.py`(用一个模拟云端)。
+
 ## 模型
 - **Clarie 云端**(默认):登录后,翻译、纪要、问 Clarie 和读取会议画面都经云端代理(`config/cloud.json` 的 `supabase_url` + `/functions/v1/` + `llm_function`,默认 `mp-llm`)。代理持有模型服务的密钥并按方案选择模型,客户端不发送模型名。
 - **自带 OpenAI 兼容接口**(开发 / 自托管,不登录、不扣额度):设置 `MP_LLM_API_KEY` 即启用;`MP_LLM_BASE_URL`(API 根地址或完整的 `…/chat/completions`)、`MP_LLM_MODEL`(翻译、纪要、对话)、`MP_LLM_FAST_MODEL`(实时字幕,默认同 `MP_LLM_MODEL`)、`MP_LLM_VISION_MODEL`(会议画面,默认同 `MP_LLM_MODEL`)、`MP_LLM_EXTRA_BODY`(JSON,合并进每个请求,放供应商特有的参数)。`MP_LLM_CONCURRENCY` 限制同时进行的请求数(默认 3)。
