@@ -78,11 +78,6 @@ def broadcast(ev):
         for q in subs: q.put(ev)
 
 
-def _stream_to_app(sid, lang):
-    """Forward a streaming minutes translation to the dashboard (see core.delta_batcher)."""
-    return core.delta_batcher(lambda ev: broadcast(dict(ev, session=sid)), lang)
-
-
 def spawn(script, argv, sid, logname):
     lf = open(os.path.join(core.sdir(sid), logname), "ab")
     return subprocess.Popen([PY, os.path.join(HERE, script)] + argv, stdin=core.STDIN_CTL, stdout=subprocess.PIPE, stderr=lf, text=True, bufsize=1,

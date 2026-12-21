@@ -22,6 +22,7 @@
 ## 结构
 - `backend/live.py` 实时:ScreenCaptureKit 抓窗口音视频 → 本地 Whisper(Apple GPU/MLX;Windows 上是 SenseVoice,见「Windows 版」)→ 模型翻译 → 字幕条。
 - `backend/post.py` 后处理(上面 7 步,开始前按时长扣额度);`backend/server.py` 本地 API + SSE;`backend/detect.py` + `src/detect.swift` 自动检测会议;`backend/mcp_server.py` / `backend/agents.py` 给 AI 智能体的 MCP 服务器和连接设置;`web/index.html` Dashboard(首页 / 会议 / 升级与额度);`web/callback.html` 浏览器登录/支付回调;`app/main.swift` Mac 外壳。
+- 本地接口只认本次启动的 token:外壳每次启动生成一个(`MP_TOKEN`),第一次打开页面时放在地址里(`/?t=…`),后端换成 HttpOnly cookie;其他程序用 `X-Clarie-Token` 头(MCP 服务器从 `MP_DATA/.api_token` 读,只有本用户可读)。请求的 Host 必须是 `127.0.0.1` / `localhost`。外壳先用 `/api/ping` 的 HMAC 确认端口上是自己启动的后端,再打开页面。开发时直接 `python backend/server.py` 会打印要在浏览器里打开的地址(带 token)。系统浏览器里的登录/支付回调(`/auth/callback`、`POST /api/auth/code`、`/api/notify` 的 `billing_changed`)不需要 token。
 - 环境变量:`MP_LIVE_MODEL`(默认 claude-haiku-5-5)、`MP_POST_MODEL`(默认 claude-sonnet-5-5)、`MP_DATA`、`MP_ARCHIVE`、`MP_PORT`。
 - 实时字幕可以走云端(见「云端实时字幕」)、这台电脑或关闭(`live.py --asr cloud|local|off`)。
 - `config/glossary.txt`:术语/人名表,提升识别准确度(Whisper 提示词和 macOS 识别的自定义词汇都会用到)。
