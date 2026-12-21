@@ -5,6 +5,8 @@ Run: python3 tests/test_secretary.py   (or pytest)"""
 import os, sys, json, re, shutil, tempfile, datetime
 os.environ["MP_DATA"] = tempfile.mkdtemp(prefix="clarie-test-")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tmpdata
 import core, focus, secretary as SE, todo_sync as TS, todos as TD
 
 TODAY = datetime.date.today()
@@ -15,8 +17,7 @@ quiet = lambda *a: None
 
 
 def setup():
-    for x in os.listdir(core.DATA):
-        p = os.path.join(core.DATA, x); shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+    tmpdata.wipe(core.DATA)        # refuses anything outside the temp directory (never ~/MeetingPilot-Data)
     json.dump({"ui_lang": "en", "profile": {"name": "Ana Ito", "aliases": []}}, open(core.SETTINGS_FILE, "w"))
     def meeting(s, items, lines):
         os.makedirs(core.sdir(s))

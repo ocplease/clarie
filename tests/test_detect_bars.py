@@ -4,7 +4,8 @@ recording) takes a while, and Detector re-evaluates every second meanwhile; thes
 each slow step.
 
 Run: python3 tests/test_detect_bars.py   (or pytest)"""
-import os, sys, time
+import os, sys, tempfile, time
+os.environ["MP_DATA"] = tempfile.mkdtemp(prefix="clarie-test-")   # before core: never the real ~/MeetingPilot-Data
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
 import detect
 
