@@ -958,7 +958,7 @@ Object.assign(I18N.zh,{e_NET_MODEL:'网络问题,暂时无法连接模型,请稍
 Object.assign(I18N.en,{e_NET_MODEL:'Network problem: can’t reach the model right now. Please try again later.',e_NET_MODEL_KEPT:'Network problem: can’t reach the model right now. Your recording or imported file is kept. Click “Reprocess” later.',e_NET_CREDITS_KEPT:'Network problem: can’t check your credits right now. Your recording or imported file is kept. Click “Reprocess” later.',e_NET_TRANSLATE_KEPT:'Subtitle translation failed: can’t reach the model right now. The file is kept. Click “Reprocess” later.',e_NET_MINUTES_KEPT:'Couldn’t write the meeting notes: can’t reach the model right now. The file is kept. Click “Reprocess” later.'});
 Object.assign(I18N.ja,{e_NET_MODEL:'ネットワークの問題で、モデルに接続できません。しばらくしてからもう一度お試しください。',e_NET_MODEL_KEPT:'ネットワークの問題で、モデルに接続できません。録音/インポートしたファイルは保存されています。しばらくしてから「再処理」を押してください。',e_NET_CREDITS_KEPT:'ネットワークの問題で、クレジットを確認できません。録音/インポートしたファイルは保存されています。しばらくしてから「再処理」を押してください。',e_NET_TRANSLATE_KEPT:'字幕の翻訳に失敗しました:モデルに接続できません。ファイルは保存されています。しばらくしてから「再処理」を押してください。',e_NET_MINUTES_KEPT:'議事録を作成できませんでした:モデルに接続できません。ファイルは保存されています。しばらくしてから「再処理」を押してください。'});
 const ERR_OLD=Object.entries(I18N.zh).filter(([k])=>k.startsWith('e_NET_')).sort((a,b)=>b[1].length-a[1].length);
-const errT=e=>{e=String(e||'');ERR_OLD.forEach(([k,v])=>e=e.split(v).join(k.slice(2)));return e.replace(/\bNET_[A-Z_]+\b/g,c=>I18N.zh['e_'+c]?t('e_'+c):c)};
+const errT=e=>{e=String(e||'');ERR_OLD.forEach(([k,v])=>e=e.split(v).join(k.slice(2)));return e.replace(/\b(?:NET|AGENT)_[A-Z_]+\b/g,c=>I18N.zh['e_'+c]?t('e_'+c):c)};
 const LANGS=[['zh','中'],['en','EN'],['ja','日']];
 function applyI18n(){document.documentElement.lang=UL;document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
  document.querySelectorAll('[data-i18n-ph]').forEach(e=>e.placeholder=t(e.dataset.i18nPh));
@@ -984,7 +984,7 @@ function askConfirm(title,body,ok){$('cfTitle').textContent=title;$('cfBody').te
  return new Promise(r=>cfResolve=r)}
 function answerConfirm(v){close_('mConfirm');if(cfResolve){cfResolve(v);cfResolve=null}}
 async function pickML(l){const d=detail,cost=st.translation_cost||10;
- if(!mlFree(d,l)&&st.llm==='cloud'&&!await askConfirm(t('mlTitle',mlName(l)),t('mlBody',cost,PROFILE?.credits??'—'),t('mlOk',cost))){renderResult(d);return}
+ if(!mlFree(d,l)&&paidAI()&&!await askConfirm(t('mlTitle',mlName(l)),t('mlBody',cost,PROFILE?.credits??'—'),t('mlOk',cost))){renderResult(d);return}
  delete genPending[d.meta.id+l];setML(l)}
 const unspec=v=>(v==='未指定'||!v)?t('unspec'):v;
 
@@ -1064,7 +1064,7 @@ async function pickFu(sid,l){fuOpen=false;const m=st.sessions.find(s=>s.id===sid
  if(ready(d,l))return setML(l);
  if(m.sample)return renderMain();
  const cost=st.translation_cost||10;
- if(!mlFree(d,l)&&st.llm==='cloud'&&!await askConfirm(t('mlTitle',mlName(l)),t('mlBody',cost,PROFILE?.credits??'—'),t('mlOk',cost)))return renderMain();
+ if(!mlFree(d,l)&&paidAI()&&!await askConfirm(t('mlTitle',mlName(l)),t('mlBody',cost,PROFILE?.credits??'—'),t('mlOk',cost)))return renderMain();
  requireAuth(async()=>{mlSel[sid]=l;m.status='processing';m.stages={};m.error='';renderMain();
   const r=await api('/api/add_lang',{session:sid,lang:l});if(r.error)alert(r.error==='SIGN_IN'?t('signInToRec'):r.error);refresh(true)})}
 function regenFu(sid){fuOpen=false;renderMain();const d=detail;askConfirm(t('reprocess'),t('reprocessAsk'),t('reprocess')).then(ok=>ok&&followUp(sid,d&&ML!==dOrig(d)?ML:null))}
@@ -1451,9 +1451,11 @@ function renderSettings(){$('res').style.display='none';if(!setLoaded)loadSettin
   (d.available?srow('detect',t('autoDet'),t('autoDetSub'),ssw('setDetect(this.checked)',d.on)):'')+calRows()+
   srow('trans',t('transLang'),t('transLangSub'),ssel('setTarget(this.value)',Object.entries(st.targets||{}),st.target_lang))+
   srow('people',t('scrSpk'),t('scrSpkSub'),ssw('setScreenSpk(this.checked)',st.screen_speakers!==false))+`</div>`;
- const es=(CENG&&CENG.engines)||[];
+ const es=(CENG&&CENG.engines)||[],eopt=e=>[e.id,e.name+(e.available?'':` (${t(e.local?'notInstalled':'needSignIn')})`),!e.available];
+ // who does the AI work after meetings (backend core.work_engine): the user's own agent (their account, no credits) or Clarie's model
+ if(es.length)h+=`<div class="sgh">${t('sWork')}</div><div class="sgc">`+srow('agent',t('workHead'),t('workSub'),ssel('setWork(this.value)',es.map(eopt),CENG.work||''))+`</div>`;
  h+=`<div class="sgh">${t('sAsk')}</div><div class="sgc">`+
-  srow('agent',t('engHead'),t('engSub'),es.length?ssel('setEngine(this.value)',es.map(e=>[e.id,e.name+(e.available?'':` (${t(e.local?'notInstalled':'needSignIn')})`),!e.available]),CENG.current):'')+
+  srow('agent',t('engHead'),t('engSub'),es.length?ssel('setEngine(this.value)',es.map(eopt),CENG.current):'')+
   srow('mem',t('memTitle'),t('memSub'),ssw('memToggle(this.checked)',!!(MEM&&MEM.enabled))+memBox(),'wrap')+`</div>`;
  const cap=PROFILE?Math.max(PLAN(plan).credits||50,PROFILE.credits):0;
  h+=`<div class="sgh">${t('sAccount')}</div><div class="sgc">`+
@@ -1577,12 +1579,21 @@ Object.assign(I18N.en,{ac_remember:'Remembered: {0}',ac_forget:'Forgot: {0}',ac_
  memEmpty:'Nothing yet. Tell Clarie who you are and what you’re working on in Ask Clarie, and it will remember.',memClear:'Clear all',memClearAsk:'Everything Clarie remembers about you will be deleted.',memAdd:'Add…',memAddPh:'e.g. I’m the PM for the data platform team',memCount:'{0} remembered'});
 Object.assign(I18N.ja,{ac_remember:'記憶しました:{0}',ac_forget:'忘れました:{0}',ac_meeting2:'議事録を編集:{0}',memTitle:'長期メモリ',memSub:'会話で話した長く役立つ情報(役割、プロジェクト、目標、一緒に働く人、文章の好み)を Clarie が覚え、あなたの仕事を理解するのに使います。いつでも削除できます。',
  memEmpty:'まだ何も覚えていません。「Clarie に質問」で自分の役割や取り組んでいることを伝えると覚えます。',memClear:'すべて消去',memClearAsk:'Clarie が覚えているあなたについての情報はすべて削除されます。',memAdd:'追加…',memAddPh:'例:データ基盤チームの PM です',memCount:'{0} 件を記憶'});
+Object.assign(I18N.zh,{sWork:'会议处理',workHead:'由谁处理会议',workSub:'会后写纪要、翻译字幕、整理笔记和更新待办。选你自己的智能体时用你自己的账户,不消耗 Clarie 额度,也不需要登录 Clarie。录制中的实时字幕仍由 Clarie 提供,也不会从会议画面识别发言人',
+ e_AGENT_SIGNIN_CLAUDE_CODE:'Claude Code 还没有登录:在「终端」运行 claude auth login,然后点「重新处理」。也可以在「设置 → 由谁处理会议」里换一个。',
+ e_AGENT_SIGNIN_CODEX:'Codex 还没有登录:在「终端」运行 codex login,然后点「重新处理」。也可以在「设置 → 由谁处理会议」里换一个。'});
 Object.assign(I18N.zh,{sYou:'你',sGeneral:'通用',sAsk:'问 Clarie',sAccount:'账户',sData:'数据与共享',langSub:'界面语言;新会议的纪要也会先用这种语言生成',
  engSub:'在会议页提问时由哪个智能体回答',planRow:'方案与额度',planSub:'处理会议按时长消耗额度',planNone:'登录后查看方案和额度',accRow:'AI 智能体访问',accSub:'已连接的智能体(Claude Code、Codex 等)可以对你的会议做什么',
  dataRow:'会议文件',dataSub:'录制、逐字稿和纪要都保存在这台 Mac 上',archRow:'纪要归档',archSub:'每场会议的 Markdown 纪要和字幕副本',notInstalled:'未安装',needSignIn:'需要登录'});
+Object.assign(I18N.en,{sWork:'Meeting processing',workHead:'Who processes meetings',workSub:'Writes the minutes, translates subtitles, tidies notes and keeps to-dos up to date after each meeting. Your own agent uses your own account: no Clarie credits and no Clarie sign-in. Live subtitles still come from Clarie, and speakers aren’t read from the meeting window',
+ e_AGENT_SIGNIN_CLAUDE_CODE:'Claude Code isn’t signed in: run claude auth login in Terminal, then click Reprocess. Or pick another in Settings → Who processes meetings.',
+ e_AGENT_SIGNIN_CODEX:'Codex isn’t signed in: run codex login in Terminal, then click Reprocess. Or pick another in Settings → Who processes meetings.'});
 Object.assign(I18N.en,{sYou:'You',sGeneral:'General',sAsk:'Ask Clarie',sAccount:'Account',sData:'Data & sharing',langSub:'The interface language; new meetings get their minutes in it first',
  engSub:'Who answers when you ask about a meeting',planRow:'Plan & credits',planSub:'Processing a meeting uses credits by its length',planNone:'Sign in to see your plan and credits',accRow:'AI agent access',accSub:'What connected agents (Claude Code, Codex…) may do with your meetings',
  dataRow:'Meeting files',dataSub:'Recordings, transcripts and minutes are stored on this Mac',archRow:'Minutes archive',archSub:'A Markdown copy of each meeting’s minutes and subtitles',notInstalled:'not installed',needSignIn:'sign in needed'});
+Object.assign(I18N.ja,{sWork:'会議の処理',workHead:'会議を処理するエージェント',workSub:'会議後の議事録作成・字幕翻訳・メモの整理・To-do の更新を行います。ご自身のエージェントならご自身のアカウントで動き、Clarie のクレジットも Clarie へのログインも不要です。録画中のリアルタイム字幕は引き続き Clarie が担当し、会議画面からの発言者の読み取りは行いません',
+ e_AGENT_SIGNIN_CLAUDE_CODE:'Claude Code にログインしていません。ターミナルで claude auth login を実行してから「再処理」を押してください。「設定 → 会議を処理するエージェント」で変更することもできます。',
+ e_AGENT_SIGNIN_CODEX:'Codex にログインしていません。ターミナルで codex login を実行してから「再処理」を押してください。「設定 → 会議を処理するエージェント」で変更することもできます。'});
 Object.assign(I18N.ja,{sYou:'あなた',sGeneral:'一般',sAsk:'Clarie に質問',sAccount:'アカウント',sData:'データと共有',langSub:'画面の言語。新しい会議の議事録もまずこの言語で作成されます',
  engSub:'会議について質問したときに回答するエージェント',planRow:'プランとクレジット',planSub:'会議の処理には長さに応じてクレジットを使います',planNone:'ログインするとプランとクレジットを確認できます',accRow:'AI エージェントのアクセス',accSub:'連携したエージェント(Claude Code、Codex など)が会議に対してできること',
  dataRow:'会議ファイル',dataSub:'録画・文字起こし・議事録はこの Mac に保存されます',archRow:'議事録アーカイブ',archSub:'各会議の議事録と字幕の Markdown コピー',notInstalled:'未インストール',needSignIn:'ログインが必要'});
@@ -1649,7 +1660,7 @@ function actChip(a){const mem=a.kind==='remember'||a.kind==='forget',k={add:'ac_
  return `<span class="cchip ${mem?'mem':''} ${go?'go':''}" ${go} title="${esc(txt)}">${mem?CICON.mem:ICON.check}<span>${esc(txt)}</span></span>`}
 function actGo(sid,tb){if(sel===sid){setTab(tb);$('res').scrollIntoView({behavior:'smooth',block:'start'})}else pick(sid,tb)}
 let CENG=null,cengLoading=false;   // {engines:[{id,name,local,available}], current}: who answers (backend/chat.py engines())
-async function loadEngines(){if(cengLoading)return;cengLoading=true;try{CENG=await api('/api/chat_engines')}catch(e){}cengLoading=false;drawEng()}
+async function loadEngines(){if(cengLoading)return;cengLoading=true;try{CENG=await api('/api/chat_engines');if(st)st.work=CENG.work}catch(e){}cengLoading=false;drawEng()}
 const engName=id=>((CENG&&CENG.engines||[]).find(e=>e.id===id)||{}).name||(id==='clarie'?'Clarie':id||'');
 const engLogo=id=>`<span class="englogo">${id==='clarie'||!AGSVG[id]?'<img src="/static/logo.png" alt="">':AGI[id]()}</span>`;
 function drawEng(){const b=$('chatEng');if(!b)return;const cur=CENG&&CENG.current;b.style.display=cur?'':'none';if(!cur)return;
@@ -1663,6 +1674,7 @@ function placeEng(){const w=$('chatEng').parentElement,m=$('engMenu'),r=$('chatE
  w.classList.remove('up');m.style.setProperty('--mh','none');const need=m.scrollHeight,below=innerHeight-r.bottom-16,above=r.top-16;
  const up=need>below&&above>below;w.classList.toggle('up',up);m.style.setProperty('--mh',Math.max(160,Math.min(need,up?above:below))+'px')}
 document.addEventListener('click',e=>{const w=$('chatEng')&&$('chatEng').parentElement;if(w&&!w.contains(e.target))w.classList.remove('open')});
+async function setWork(id){const r=await api('/api/work_engine',{engine:id});if(r.error)return alert(r.error);CENG=r;st.work=r.work;if(view==='settings')renderSettings()}
 async function setEngine(id){$('chatEng').parentElement.classList.remove('open');const r=await api('/api/chat_engine',{engine:id});if(r.error)return alert(r.error);CENG=r;drawEng();if(view==='settings')renderSettings()}
 window.addEventListener('focus',()=>{if(chatOpen)loadEngines()});   // e.g. back after installing Claude Code
 let chatOpen=false, chatSid=null, chatRaf=0, chatStick=true;
@@ -2094,7 +2106,8 @@ function renderAccount(){const u=AUTH.user;
 function toggleAcct(e){e.stopPropagation();const m=$('acctMenu');m.classList.toggle('on');$('accBtn').classList.toggle('on',m.classList.contains('on'))}
 function closeAcct(){const m=$('acctMenu');if(m){m.classList.remove('on');$('accBtn').classList.remove('on')}}
 // local keys (dev) need no account; otherwise recording/processing runs on the signed-in cloud account
-const needSignIn=()=>!!st.cloud&&!AUTH.user&&!(st.llm&&st.llm!=='cloud');
+const needSignIn=()=>!!st.cloud&&!AUTH.user&&!(st.llm&&st.llm!=='cloud')&&!(st.work&&st.work!=='clarie');
+const paidAI=()=>st.llm==='cloud'&&(st.work||'clarie')==='clarie';   // Clarie cloud does the AI work: it costs credits
 async function waitAuth(){for(let i=0;i<30&&st.cloud&&!AUTH.ready;i++)await new Promise(r=>setTimeout(r,100))}
 async function requireAuth(fn){await waitAuth();if(!needSignIn())return fn();openAuth('in',t('signInToRec'));afterAuth=fn}
 function openAuth(m,note){authMode=m||'in';afterAuth=null;$('aMsg').textContent=note||'';$('aMsg').className='amsg';drawAuth();$('mAuth').classList.add('on');setTimeout(()=>$('aEmail').focus(),50)}

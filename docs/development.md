@@ -89,6 +89,14 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 - 首页「即将开始」列出今天(没有则明天)的日程,可直接加入并录制。已拒绝的会议、全天日程不显示;午饭、专注时间等没有链接和参会人的日程不提醒。
 - 设置:「会议提醒」开关和提前时间(`settings.json` 的 `cal_remind`、`remind_before`)。只开提醒、关闭自动检测时也会运行 `bin/detect`。
 
+## 用自己的智能体处理会议(`backend/localagent.py`)
+「设置 → 由谁处理会议」决定会后的 AI 工作(跟进时的纪要和字幕修订/翻译、补语言、笔记生成、待办同步、Clarie 对用户的了解)由谁来做:用户这台电脑上的 Claude Code / Codex(用他们自己的账户,不消耗 Clarie 额度,也不需要登录 Clarie),或 Clarie 内置模型。
+- `core.work_engine()`:设置里的 `work_engine`;选的不能用时换另一类;没选过时有 Clarie 模型(已登录或自带接口)就用它(和以前一样),否则用找到的第一个智能体;都没有时为 None(要求登录)。
+- `core.llm()` 在 `work_engine()` 是智能体时把请求交给 `localagent.complete()`:`claude -p --tools "" --strict-mcp-config`(纯模型,不启动任何 MCP 服务器,不保存会话)或 `codex exec --sandbox read-only`,在空目录 `MP_DATA/.agent-work` 里运行,同样受 `LLM_SLOTS` 并发限制。例外:实时字幕(`LIVE_MODEL`,智能体启动要几秒)和问 Clarie 里选了 Clarie 时(`builtin=True`)始终用 Clarie 模型。
+- 智能体做工作时不扣额度(`core.paid_work()`:`charge_meeting` / `charge_translation` 和额度检查),截图识别发言人跳过(截图不发给 Clarie 模型)。
+- 智能体没登录:`localagent.AgentLogin`,会议显示 `AGENT_SIGNIN_CLAUDE_CODE` / `AGENT_SIGNIN_CODEX`(页面按界面语言提示在终端登录或换一个),不重试。
+- 录制、导入、重新处理、补语言、笔记、待办同步的登录检查都改成 `core.work_engine()`;前端 `needSignIn()` 在有智能体做工作时不要求登录。
+
 ## 连接 AI 智能体(MCP)
 左侧「连接」页把 Clarie 接到 Claude Code、Codex、Claude Desktop、Cursor、Gemini CLI、Windsurf、Kimi、WorkBuddy、豆包、DeepSeek 等支持 MCP 的智能体,让它们读取和更新会议与待办。
 - 点智能体右侧「连接」→「把 Clarie 添加到 …」:自动写入该智能体的配置(Claude Code 用 `claude mcp add --scope user`;Codex 写 `~/.codex/config.toml`;Kimi 写 `~/.kimi/mcp.json` 和/或 `~/.kimi-code/mcp.json`;WorkBuddy 写 `~/.workbuddy/mcp.json`,之后需在 WorkBuddy「插件 → MCP 服务器」里点「信任」;其余写各自的 `mcpServers` JSON,修改前备份为 `*.clarie-backup`)。豆包、DeepSeek 桌面版没有可写的配置文件,弹窗给出名称/命令/参数,在它们的设置里手动添加(本地命令 stdio),第一次调用 Clarie 后显示为已连接。找不到该应用时显示可复制的命令/配置片段。

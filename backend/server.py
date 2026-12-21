@@ -71,7 +71,7 @@ def auto_follow_up(sid):
     """A finished recording is followed up right away, from its live transcript (post.py doesn't transcribe it again), in its
     original language only: subtitles and minutes are translated when someone picks a language in the Follow up menu.
     Without an account or model keys it stays "recorded" and the Follow up button does it later."""
-    if core.CLOUD and not core.llm_mode(): return
+    if core.CLOUD and not core.work_engine(): return
     core.update_meta(sid, status="processing", error="", stages={}, follow_lang=None)
     S["post_q"].put((sid, None)); broadcast({"ev": "session_updated", "session": sid})
 
@@ -381,7 +381,7 @@ def activate_app():
 def auto_start(w, app, cal_title=None):
     """Start button on the "meeting detected" bar (or a calendar meeting the user chose to record): record that window
     with the options used last time in the picker."""
-    if core.CLOUD and not core.llm_mode(): raise RuntimeError("SIGN_IN")
+    if core.CLOUD and not core.work_engine(): raise RuntimeError("SIGN_IN")
     st = core.settings()
     return start_live(w["id"], f'{w.get("app", "")} — {w.get("title") or ""}', "", st.get("rec_mic_on", True), True, "auto",
                       translate=st.get("rec_translate", True), bundle=app.get("bundle"), cal_title=cal_title)
@@ -440,7 +440,7 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.send_json({"sessions": list_sessions(), "live_sid": S["live_sid"], "live_status": S["live_status"],
                                            "live_cues": S["live_cues"].get(S["live_sid"], []) if S["live_sid"] else [],
                                            "live_translate": (core.read_meta(S["live_sid"]) or {}).get("live_translate", True) is not False if S["live_sid"] else True,
-                                           "llm": core.llm_mode(), "models": core.models(), 
+                                           "llm": core.llm_mode(), "work": core.work_engine(), "models": core.models(), 
                                            "signed_in": bool((core.auth() or {}).get("access_token")), "cloud": core.CLOUD,
                                            "asr": core.asr_engine(), "model": model.status(),
                                            "update": updater.status(),
@@ -457,7 +457,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/api/agents": return self.send_json(agents.status())
             if p == "/api/calendar": return self.send_json(DET.calendar_state())
             if p == "/api/memory": return self.send_json({"enabled": memory.enabled(), "facts": memory.facts()})
-            if p == "/api/chat_engines": return self.send_json({"engines": chat.engines(), "current": chat.engine()})
+            if p == "/api/chat_engines": return self.send_json({"engines": chat.engines(), "current": chat.engine(), "work": core.work_engine()})
             if p == "/api/home_chat": return self.send_json({"chat": chat.load(chat.HOME), "busy": chat.HOME in S["chatting"]})
             if p == "/api/todos":
                 items, pending = all_todos(urllib.parse.parse_qs(u.query).get("lang", [None])[0])
@@ -499,8 +499,8 @@ class H(http.server.BaseHTTPRequestHandler):
                                                            int(self.headers.get("Content-Length") or 0)))
                 except RuntimeError as e: self.close_connection = True; return self.send_json({"error": str(e)}, 409)
             b = self.body()
-            if p in ("/api/start", "/api/import", "/api/reprocess") and core.CLOUD and not core.llm_mode():
-                return self.send_json({"error": "SIGN_IN"}, 401)      # recording/processing needs the signed-in account (or local keys)
+            if p in ("/api/start", "/api/import", "/api/reprocess") and core.CLOUD and not core.work_engine():
+                return self.send_json({"error": "SIGN_IN"}, 401)      # recording/processing needs the signed-in account, local keys or the user's own agent
             if p == "/api/start":
                 core.save_settings(rec_mic_on=bool(b.get("mic", True)), rec_translate=bool(b.get("translate", True)),   # the "meeting detected" bar starts with these
                                    **({"live_asr": b["asr"]} if b.get("asr") in ("cloud", "local", "off") else {}))
@@ -537,7 +537,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if lang not in core.MINUTES_LANGS: return self.send_json({"error": "bad language"}, 400)
                 if m.get("status") != "done": return self.send_json({"error": "BUSY"}, 409)
                 if m.get("sample"): return self.send_json({"error": "示例会议无法添加语言 / The sample meeting can't add languages."}, 400)
-                if not core.llm_mode(): return self.send_json({"error": "SIGN_IN"}, 401)
+                if not core.work_engine(): return self.send_json({"error": "SIGN_IN"}, 401)
                 core.update_meta(sid, status="processing", error="", stages={}); S["post_q"].put((sid, None, "--add-lang", lang))
                 broadcast({"ev": "session_updated", "session": sid}); return self.send_json({"ok": True})
             if p == "/api/burn":          # "Export with subtitles": burn them into a copy for sharing (final.mp4); the meeting stays as it is
@@ -594,9 +594,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 if m.get("sample"):          # fixed fixture: no model call, no credits; other languages fall back to the English version
                     return self.send_json({"minutes": json.load(open(os.path.join(sd, "minutes.en.json"), encoding="utf-8"))})
                 free = lang in ("en", "ja") or lang == m.get("minutes_default")   # the app's own languages (中/EN/日) and the translation language are free
-                if not free and core.llm_mode() == "cloud" and (core.cloud_credits() or 0) < core.TRANSLATION_COST:
+                if not free and core.paid_work() and (core.cloud_credits() or 0) < core.TRANSLATION_COST:
                     return self.send_json({"error": "INSUFFICIENT_CREDITS"}, 402)
-                if not core.llm_mode(): return self.send_json({"error": "SIGN_IN"}, 401)   # not signed in and no key: no AI to translate with
+                if not core.work_engine(): return self.send_json({"error": "SIGN_IN"}, 401)   # no account, key or agent: no AI to translate with
                 zh = json.load(open(os.path.join(sd, "minutes.json"), encoding="utf-8"))
                 try: tr = core.translate_minutes(zh, lang, on_delta=_stream_to_app(sid, lang))
                 except core.CreditError: return self.send_json({"error": "INSUFFICIENT_CREDITS"}, 402)
@@ -615,7 +615,11 @@ class H(http.server.BaseHTTPRequestHandler):
                 broadcast({"ev": "credits"}); return self.send_json({"minutes": tr})
             if p == "/api/chat_engine":   # which agent answers in Ask Clarie (saved; falls back when it isn't available)
                 if b.get("engine") not in [e["id"] for e in chat.engines()]: return self.send_json({"error": "bad engine"}, 400)
-                core.save_settings(chat_engine=b["engine"]); return self.send_json({"engines": chat.engines(), "current": chat.engine()})
+                core.save_settings(chat_engine=b["engine"]); return self.send_json({"engines": chat.engines(), "current": chat.engine(), "work": core.work_engine()})
+            if p == "/api/work_engine":   # who does the AI work after meetings: the user's own agent or Clarie's model (core.work_engine)
+                if b.get("engine") not in [e["id"] for e in chat.engines()]: return self.send_json({"error": "bad engine"}, 400)
+                core.save_settings(work_engine=b["engine"])
+                return self.send_json({"engines": chat.engines(), "current": chat.engine(), "work": core.work_engine()})
             if p == "/api/chat": return self.chat(b)
             if p == "/api/agent_login":   # Ask Clarie: the user's agent isn't signed in -> open Terminal with its sign-in command
                 cli = {"claude-code": ("claude", "auth login"), "codex": ("codex", "login")}.get(b.get("engine"))
@@ -694,7 +698,7 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.send_json({"ok": True, "meta": m})
                 if a == "generate":
                     if (core.read_meta(sid) or {}).get("status") in notes.BUSY: return self.send_json({"error": "BUSY"}, 409)
-                    if not core.llm_mode(): return self.send_json({"error": "SIGN_IN"}, 401)
+                    if not core.work_engine(): return self.send_json({"error": "SIGN_IN"}, 401)
                     if not notes.user_notes(sid).strip() and not os.path.exists(os.path.join(core.sdir(sid), "cues.json")): return self.send_json({"error": "EMPTY"}, 400)
                     with lock:
                         if sid in S["notegen"]: return self.send_json({"ok": True, "running": True})
@@ -720,7 +724,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if not re.fullmatch(r"[\w\-]+", sid) or not os.path.isdir(core.sdir(sid)): return self.send_json({"error": "not found"}, 404)
                 if a == "run":
                     if (core.read_meta(sid) or {}).get("status") != "done": return self.send_json({"error": "BUSY"}, 409)
-                    if not core.llm_mode(): return self.send_json({"error": "SIGN_IN"}, 401)
+                    if not core.work_engine(): return self.send_json({"error": "SIGN_IN"}, 401)
                     with lock:
                         if sid in S["syncing"]: return self.send_json({"ok": True, "running": True})
                         S["syncing"].add(sid)

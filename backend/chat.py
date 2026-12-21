@@ -11,8 +11,8 @@ about the user (memory.py). Clarie's own model does this with function calling o
 (mcp_server.py); Claude Code and Codex do it through that MCP server, which Clarie hands them on the command line for each answer
 (_mcp_entry), so it works without connecting Clarie to them on the Connect page and never touches their own config. Every prompt
 also carries the memory and a short picture of the user's recent work (recent meetings, open to-dos), so answers fit what they're working on."""
-import os, json, datetime, subprocess, threading, tempfile
-import core, agents, memory, mcp_server, focus, todos as TD
+import os, json, datetime, tempfile
+import core, agents, localagent, memory, mcp_server, focus, todos as TD
 
 mcp_server.CLIENT["id"] = "clarie"      # changes made from Ask Clarie are logged as Clarie's own (Connect page activity)
 
@@ -22,17 +22,12 @@ TRANSCRIPT_BUDGET = 60000    # characters of transcript in the prompt; longer me
 MAX_QUESTION = 4000
 REPLY_TOKENS = 2500
 UI_LANG = {"zh": "Simplified Chinese", "en": "English", "ja": "Japanese"}
-AGENT_TIMEOUT = 300          # seconds a local agent may take for one answer
 MAX_ROUNDS = 6               # tool-calling rounds for Clarie's own model per answer
 
-# The user's own agents that can answer headless, in order of preference; "clarie" (the built-in model) comes last.
-LOCAL = [{"id": "claude-code", "name": "Claude Code", "cli": "claude"},
-         {"id": "codex", "name": "Codex", "cli": "codex"}]
-
-
 def engines():
-    """Who can answer on this Mac: the local agents found on the login shell's PATH, then Clarie's own model (signed in / keys)."""
-    out = [{"id": e["id"], "name": e["name"], "local": True, "available": bool(agents.find_cli(e["cli"]))} for e in LOCAL]
+    """Who can answer on this Mac: the local agents found on the login shell's PATH (localagent.py), then Clarie's own model
+    (signed in / keys). The same list is offered for Clarie's AI work after meetings (core.work_engine)."""
+    out = [{"id": e["id"], "name": e["name"], "local": True, "available": localagent.available(e["id"])} for e in localagent.LOCAL]
     return out + [{"id": "clarie", "name": "Clarie", "local": False, "available": bool(core.llm_mode())}]
 
 
@@ -325,7 +320,7 @@ def _clarie(prompt, turns, on_delta, on_action):
     """Clarie's own model. On Clarie cloud or an OpenAI-compatible endpoint it can act with function calling; the Claude developer setup answers without tools.
     prompt(tools) builds the system prompt (tools: "clarie" or None)."""
     if core.llm_mode() not in ("openai", "cloud"):
-        return core.llm(prompt(None), turns, model=core.POST_MODEL, max_tokens=REPLY_TOKENS, effort="low", on_delta=on_delta)
+        return core.llm(prompt(None), turns, model=core.POST_MODEL, max_tokens=REPLY_TOKENS, effort="low", on_delta=on_delta, builtin=True)
     system, msgs, tools = prompt("clarie"), list(turns), _oai_tools()
     for rnd in range(MAX_ROUNDS):
         last = rnd == MAX_ROUNDS - 1
@@ -339,7 +334,7 @@ def _clarie(prompt, turns, on_delta, on_action):
                 if attempt == 2: raise RuntimeError(f"LLM call failed: {e}")
                 core.log("chat retry:", str(e)[:160])
         if r is None:   # the cloud proxy doesn't pass tools on yet: answer without acting
-            return core.llm(prompt(None), turns, model=core.POST_MODEL, max_tokens=REPLY_TOKENS, effort="low", on_delta=on_delta)
+            return core.llm(prompt(None), turns, model=core.POST_MODEL, max_tokens=REPLY_TOKENS, effort="low", on_delta=on_delta, builtin=True)
         if not r["tool_calls"]: return r["content"]
         msgs.append({"role": "assistant", "content": r["content"] or "",
                      "tool_calls": [{"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}} for c in r["tool_calls"]]})
@@ -354,41 +349,7 @@ def _clarie(prompt, turns, on_delta, on_action):
     return r["content"]
 
 
-def _dialogue(turns):
-    """The conversation as one prompt, for agents that take a single message per run (each answer is a fresh, stateless run)."""
-    who = {"user": "User", "assistant": "You (Clarie)"}
-    hist = "\n\n".join(f"### {who[t['role']]}\n{t['content']}" for t in turns[:-1])
-    return ((f"# Conversation so far\n\n{hist}\n\n" if hist else "") +
-            f"# The user's new message\n\n{turns[-1]['content']}\n\nWrite only your reply to this message, in the language it is written in.")
-
-
-def _run(argv, stdin_text, cwd, on_line):
-    """Run a local agent CLI, feed it the prompt on stdin, pass each stdout line to on_line. Returns (exit code, stderr tail)."""
-    env = dict(agents.login_env())            # the user's shell environment: agents' sign-in often lives there (API keys, gateways)
-    for k in ("PYTHONPATH", "PYTHONHOME", "PYTHONNOUSERSITE", "MP_SESSION"): env.pop(k, None)
-    p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
-    err = []
-    threading.Thread(target=lambda: err.extend(p.stderr), daemon=True).start()
-    timer = threading.Timer(AGENT_TIMEOUT, p.kill); timer.start()
-    try:
-        try: p.stdin.write(stdin_text); p.stdin.close()
-        except BrokenPipeError: pass
-        for line in p.stdout:
-            line = line.strip()
-            if line: on_line(line)
-        p.wait()
-    finally:
-        timer.cancel()
-        if p.poll() is None: p.kill()
-    return p.returncode, "".join(err)[-400:].strip()
-
-
-LOGIN_HINTS = ("not logged in", "/login", "please run", "invalid api key", "authentication", "unauthorized", "401", "oauth", "log in", "login")
-
-
-def _needs_login(text):
-    t = (text or "").lower()
-    return any(h in t for h in LOGIN_HINTS)
+def _dialogue(turns): return localagent.dialogue(turns, "You (Clarie)")
 
 
 def _claude_code(system, turns, cwd, on_delta, on_action=lambda a: None, inject=True):
@@ -432,12 +393,12 @@ def _claude_code(system, turns, cwd, on_delta, on_action=lambda a: None, inject=
                 "--no-session-persistence", "--system-prompt-file", temp(".md", system), "--tools", "", "--allowedTools", "mcp__clarie"]
         if inject:
             argv += ["--mcp-config", temp(".json", json.dumps({"mcpServers": {"clarie": _mcp_entry()}})), "--strict-mcp-config"]
-        code, err = _run(argv, _dialogue(turns), cwd, line)
+        code, err = localagent.run(argv, _dialogue(turns), cwd, line)
     finally:
         for n in temps: os.remove(n)
     text = out["result"] if out["result"] is not None else "".join(out["text"])
     if out["error"]:
-        if _needs_login(out["error"]): raise RuntimeError("AGENT_LOGIN:claude-code")   # the page offers to sign in or switch
+        if localagent.needs_login(out["error"]): raise RuntimeError("AGENT_LOGIN:claude-code")   # the page offers to sign in or switch
         if inject and not text.strip() and not out["acted"] and _mcp_refused(out["error"]): return None
         raise RuntimeError("Claude Code: " + out["error"][:300])
     if not text.strip():
@@ -483,9 +444,9 @@ def _codex(system, turns, cwd, on_delta, on_action=lambda a: None, inject=True):
             out["text"] = text; on_delta(None); on_delta(text)
     argv = [agents.find_cli("codex"), "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "-C", cwd]
     if inject: argv += _codex_mcp_args()
-    code, err = _run(argv + ["-"], system + "\n\n" + _dialogue(turns), cwd, line)
+    code, err = localagent.run(argv + ["-"], system + "\n\n" + _dialogue(turns), cwd, line)
     if out["text"]: return out["text"].strip()
-    if _needs_login(str(out["error"] or "") + " " + err): raise RuntimeError("AGENT_LOGIN:codex")
+    if localagent.needs_login(str(out["error"] or "") + " " + err): raise RuntimeError("AGENT_LOGIN:codex")
     if inject and not out["acted"] and _mcp_refused(str(out["error"] or "") + " " + err): return None
     raise RuntimeError("Codex: " + str(out["error"] or err or f"exited ({code}) without an answer")[:300])
 
