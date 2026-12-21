@@ -1,0 +1,7 @@
+# Python packages for the macOS app (build.sh installs requirements-mac.lock into .venv; package.sh bundles what is there).
+# After changing this file: uv pip compile requirements-mac.in --universal --python-version 3.12 -o requirements-mac.lock
+mlx-whisper ; platform_machine == "arm64"     # local Whisper on the Apple GPU; other Macs use the macOS recognizer (bin/asr)
+av
+imageio-ffmpeg
+truststore
+numpy

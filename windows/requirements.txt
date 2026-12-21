@@ -1,5 +1,7 @@
 # Python packages bundled with Clarie for Windows (windows/package.ps1 installs them into the bundled CPython 3.12).
 # Changing this file changes the "shell" id in version.json, i.e. installed copies get a full update, not a hot patch.
+# What gets installed is requirements.lock (every version pinned). After changing this file or helpers/requirements.txt, run in windows/:
+#   uv pip compile requirements.txt --python-platform x86_64-pc-windows-msvc --python-version 3.12 --annotation-style line -o requirements.lock
 av
 imageio-ffmpeg
 truststore
