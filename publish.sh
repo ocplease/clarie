@@ -16,6 +16,8 @@
 #                 be that build (else run ./package.sh again); a dist-win/ of another build is replaced by the CI build of BUILD.
 #   WIN_RUN=<id>  publish the Windows build kept as an artifact of that GitHub Actions run (needs gh), whatever its build number.
 #   NOTES="…"     release notes for Windows. Default: the Mac release notes of the same build (dist/ or the live latest.json).
+#   UPDATE_SIGNING_KEY=<file>  the release key (backend/updsig.py genkey): signs latest.json / latest-windows.json just before
+#                 they go up. Required once config/update-keys.txt lists a key (installed copies then refuse unsigned updates).
 #   FORCE=1       publish a build older than the live one (a rollback: new downloads get it, installed copies on a newer build
 #                 stay there), or go on when the live manifest can't be read.
 #
@@ -115,6 +117,21 @@ PY
 
 # win_notes <manifest> <build>: the Windows release notes are NOTES=…, else the Mac release notes of the same build (dist/ first,
 # then the live latest.json). CI fills in the last commit subject, which is often just a merge title.
+# sign <manifest>: sign it with UPDATE_SIGNING_KEY (backend/updsig.py). Once config/update-keys.txt lists a key, publishing
+# without the key, or with a key that isn't listed there, stops here: installed copies would refuse the release.
+sign() {
+  local listed=$(grep -v '^[[:space:]]*#' config/update-keys.txt 2>/dev/null | tr -d '[:space:]')
+  if [ -z "$UPDATE_SIGNING_KEY" ]; then
+    [ -z "$listed" ] || { echo "config/update-keys.txt lists a key: set UPDATE_SIGNING_KEY=<the release key file> to sign $1."; exit 1; }
+    return 0
+  fi
+  local pub=$(python3 backend/updsig.py pubkey "$UPDATE_SIGNING_KEY")
+  [ -z "$listed" ] || grep -qi "^[[:space:]]*$pub" config/update-keys.txt || {
+    echo "The key in UPDATE_SIGNING_KEY ($pub) is not in config/update-keys.txt: installed copies would refuse $1."; exit 1; }
+  python3 backend/updsig.py sign-manifest "$1" "$UPDATE_SIGNING_KEY"
+  echo "· signed $1"
+}
+
 win_notes() {
   local src=
   if [ -n "$NOTES" ]; then src=env
@@ -146,6 +163,7 @@ publish_mac() {
   put updates/Clarie-patch-$N.zip $U/Clarie-patch-$N.zip application/zip
   put updates/Clarie-$N.zip $U/Clarie-$N.zip application/zip
   put Clarie.dmg dist/Clarie.dmg application/x-apple-diskimage
+  sign $U/latest.json
   put updates/latest.json $U/latest.json application/json
   echo "Published Mac build $N."
 }
@@ -177,6 +195,7 @@ publish_windows() {
   N=$(verify $M 'Clarie-win-patch-{build}.zip' 'Clarie-Setup-{build}.exe')
   not_older latest-windows.json $N
   win_notes $M $N
+  sign $M
   echo "· Windows build $N"
   put updates/Clarie-win-patch-$N.zip $D/updates/Clarie-win-patch-$N.zip application/zip
   put updates/Clarie-Setup-$N.exe $D/updates/Clarie-Setup-$N.exe application/vnd.microsoft.portable-executable

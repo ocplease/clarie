@@ -43,13 +43,22 @@ func versionInfo(_ dir: String) -> (build: Int, shell: String)? {
           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
     return ((j["build"] as? NSNumber)?.intValue ?? 0, j["shell"] as? String ?? "")
 }
+/// The patch folder holds exactly a signed hot patch (backend/updsig.py, run from the bundle, never the patch's own copy). Any
+/// program the user runs can write that folder, and whatever is there would run with Clarie's screen and microphone permissions.
+func patchIsSigned() -> Bool {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: bundledPython)
+    p.arguments = ["-I", bundledDir + "/backend/updsig.py", "--check-patch", patchDir, bundledDir]
+    p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+    do { try p.run(); p.waitUntilExit(); return p.terminationStatus == 0 } catch { return false }
+}
 /// Directory the backend runs from: the hot patch when it applies, else the bundle (packaged) or the repo (dev).
 func backendDir() -> String {
     guard isPackaged else { return projectDir }
     let fm = FileManager.default
     if let p = versionInfo(patchDir), let b = versionInfo(bundledDir) {
-        if p.shell == b.shell && p.build > b.build && fm.fileExists(atPath: patchDir + "/backend/server.py") { return patchDir }
-        try? fm.removeItem(atPath: patchDir)      // older than the bundle (e.g. after a full update) or built for another shell
+        if p.shell == b.shell && p.build > b.build && fm.fileExists(atPath: patchDir + "/backend/server.py") && patchIsSigned() { return patchDir }
+        try? fm.removeItem(atPath: patchDir)      // older than the bundle (e.g. after a full update), built for another shell, or not signed
     }
     return bundledDir
 }
@@ -174,7 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         p.currentDirectoryURL = URL(fileURLWithPath: dir + "/backend")
         var env = ProcessInfo.processInfo.environment
         env["MP_PORT"] = String(port); env["PYTHONUNBUFFERED"] = "1"; env["MP_TOKEN"] = apiToken
-        if isPackaged { env["MP_BIN"] = bundledDir + "/bin"; env["MP_APP_BUNDLE"] = Bundle.main.bundlePath }   // native helpers always come from the bundle
+        if isPackaged { env["MP_BIN"] = bundledDir + "/bin"; env["MP_APP_BUNDLE"] = Bundle.main.bundlePath; env["MP_BUNDLE_DIR"] = bundledDir }   // native helpers and update keys always come from the bundle
         if isPackaged { env["PYTHONDONTWRITEBYTECODE"] = "1"; env["PYTHONNOUSERSITE"] = "1"; env.removeValue(forKey: "PYTHONPATH"); env.removeValue(forKey: "PYTHONHOME") }
         let url = Keychain.get("gateway_url"), tok = Keychain.get("gateway_token"), key = Keychain.get("api_key")
         if !url.isEmpty && !tok.isEmpty { env["ANTHROPIC_BEDROCK_BASE_URL"] = url; env["AWS_BEARER_TOKEN_BEDROCK"] = tok }

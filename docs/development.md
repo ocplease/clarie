@@ -172,6 +172,7 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 - `publish.sh` 的保护:`dist/` 的版本号必须等于当前提交的版本号(否则请重新运行 `./package.sh`);不发布比线上 `latest*.json` 更旧的版本(`FORCE=1` 允许回滚);每个文件上传失败时重试 4 次,仍失败就停止且不上传 `latest*.json`,再运行一次即可补完。
 - **公司网络**:后端(Python)自己读不到 `latest*.json` 时(代理用 PAC 脚本配置、代理要 Windows 域账号认证(HTTP 407)、Zscaler 只放行浏览器),界面改用内置浏览器(WebView2 / WKWebView,和浏览器一样走系统代理和认证)去读,交给后端(`/api/update` 的 `manifest`);下载被挡住时也由界面下载文件交给后端(`/api/update/file`)。后端只接受清单所在目录下的文件,并逐个核对 sha256。为此站点对 `/updates/*` 返回 `Access-Control-Allow-Origin: *`。
 - 录制或处理会议时不会安装更新。开发构建(仓库里的 Clarie.app)不检查更新。
+- **签名更新**(`backend/updsig.py`):热更新是在 Clarie 里运行的 Python 和网页,带着它的屏幕录制和麦克风权限,而补丁文件夹任何程序都能写。所以清单(`latest.json` / `latest-windows.json`)用 Ed25519 签名(`sig` 字段,覆盖每个文件的 sha256);`updater.py` 只接受签名有效的清单,解压补丁后把签名清单和补丁 zip 留在 `patch/.signed/`;外壳每次从补丁启动前,用**安装包里**(不是补丁里)的 `updsig.py --check-patch` 核对补丁文件夹和签名 zip 一模一样,否则删掉补丁、用安装包启动。公钥在安装包的 `config/update-keys.txt`(补丁里的同名文件不算)。这个文件里还没有公钥时签名不启用,一切照旧;列了公钥并发布一个完整更新之后,未签名的更新一律拒绝。启用方法见 `config/update-keys.txt` 的说明:`python3 backend/updsig.py genkey <私钥文件>` 生成私钥(别放进仓库),把打印的公钥写进去;发布时 `UPDATE_SIGNING_KEY=<私钥文件> ./publish.sh` 签名(列了公钥却没给私钥、或私钥不对时 `publish.sh` 直接停下);在云端发布 Windows 时把私钥内容放进仓库 secret `UPDATE_SIGNING_KEY`。完整更新(Mac)除了清单签名,还要求新 app 满足当前 app 自己的 designated requirement(用证书签名时:同一个 identifier、同一张证书;ad hoc 签名时只靠清单签名)。
 
 ## Windows 版
 `windows/` 下是 Windows 10/11 版本,后端(`backend/`)和界面(`web/`)与 Mac 共用,只替换原生部分:

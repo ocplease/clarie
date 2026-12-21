@@ -1,0 +1,11 @@
+# Public keys (hex, one per line) whose signatures Clarie accepts on in-app updates (backend/updsig.py).
+# The app reads this file from its own bundle / install folder, never from a hot patch.
+#
+# No key listed = signing is off and updates are taken as before. Once a key is listed here (and shipped in a full release),
+# installed copies refuse any update manifest or hot patch that isn't signed with it.
+#
+# To turn it on:
+#   1. python3 backend/updsig.py genkey ~/clarie-update-key.txt     (keep that file secret, never in a repository)
+#   2. put the public key it prints on a line below, commit, and ship a full release
+#   3. publish with UPDATE_SIGNING_KEY=~/clarie-update-key.txt ./publish.sh   (it signs latest.json / latest-windows.json)
+# To rotate: list the new key next to the old one, ship it, then sign with the new key and remove the old one later.

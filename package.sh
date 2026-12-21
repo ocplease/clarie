@@ -54,7 +54,7 @@ plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" $A/Contents/Info.pli
 echo "· backend, helpers, dashboard"
 rsync -a --exclude __pycache__ backend $R/app/
 rsync -a web $R/app/
-mkdir -p $R/app/config && cp config/cloud.json config/glossary.example.txt $R/app/config/
+mkdir -p $R/app/config && cp config/cloud.json config/glossary.example.txt config/update-keys.txt $R/app/config/
 
 echo "· Python ($PYHOME)"
 rsync -a \

@@ -25,7 +25,7 @@ from_browser(); and when a download is held back, it downloads the file and hand
 for /updates/*). Either way only files under the manifest's own folder are taken, each checked against its sha256.
 """
 import os, re, json, time, shutil, hashlib, threading, subprocess, tempfile, zipfile, http.client, urllib.error, urllib.request
-import core
+import core, updsig
 
 SUPPORT = core.APP_SUPPORT
 PATCH_DIR = os.path.join(SUPPORT, "patch")          # main.swift (windows/shell) runs the backend from here when it is newer than the bundle
@@ -36,6 +36,16 @@ if core.IS_WIN and not os.environ.get("MP_UPDATE_URL"): MANIFEST_URL = MANIFEST_
 APP_BUNDLE = os.environ.get("MP_APP_EXE" if core.IS_WIN else "MP_APP_BUNDLE", "")
 CHECK_EVERY = 2 * 3600       # also whenever the window comes forward (the dashboard asks, at most every 15 min)
 UA = {"User-Agent": "Clarie-Updater"}
+# Signed updates (updsig.py): the public keys come from the bundle the app shell started from (MP_BUNDLE_DIR: the signed .app's
+# Resources/app, or the install's app folder), never from a hot patch, which could carry keys of its own.
+BUNDLE_DIR = os.environ.get("MP_BUNDLE_DIR") or core.ROOT
+
+
+def keys(): return updsig.load_keys(BUNDLE_DIR)
+
+
+def _signed(m):
+    if not updsig.manifest_ok(m, keys()): raise ValueError("bad signature")
 
 # A download that fails because of the network is retried by itself instead of showing "Retry update". The usual cause on
 # company networks: a security proxy (Zscaler, Netskope, …) holds a new file while it scans it in a sandbox and answers with
@@ -120,6 +130,7 @@ def check(force=False):
         req = urllib.request.Request(MANIFEST_URL + ("&" if "?" in MANIFEST_URL else "?") + q, headers=UA)
         with urllib.request.urlopen(req, timeout=15) as r: m = json.loads(r.read())
         if not isinstance(m, dict) or not m.get("build"): raise ValueError("bad manifest")
+        _signed(m)
         _st["checked"] = _st["tried"] = time.time(); _st["check_error"] = ""; _st["via"] = ""
         _take(m)
     except Exception as e:
@@ -149,6 +160,7 @@ def from_browser(m):
     if not _st["check_error"] and _st["checked"]: return status()          # the backend's own check works: it has the manifest
     try:
         if not isinstance(m, dict) or int(m.get("build") or 0) <= 0: raise ValueError("no build")
+        _signed(m)
         for k in ("patch", "full"):
             it = m.get(k)
             if it is None: continue
@@ -343,6 +355,12 @@ def _apply_patch(zpath, m):
     if int(v.get("build") or 0) != int(m["build"]) or v.get("shell") != current().get("shell") \
             or not os.path.isfile(os.path.join(new, "backend", "server.py")):
         shutil.rmtree(new, ignore_errors=True); raise RuntimeError("E_UPD_MISMATCH")
+    # what the app shell checks before every launch from the patch (updsig.check_patch): the signed manifest and the zip itself
+    sd = os.path.join(new, updsig.SIGNED); os.makedirs(sd)
+    shutil.copyfile(zpath, os.path.join(sd, "patch.zip"))
+    with open(os.path.join(sd, "manifest.json"), "w", encoding="utf-8") as f: json.dump(m, f, ensure_ascii=False)
+    why = updsig.check_patch(new, keys())
+    if why: shutil.rmtree(new, ignore_errors=True); raise RuntimeError("E_UPD_SIGNATURE: " + why)
     if os.path.exists(PATCH_DIR): os.replace(PATCH_DIR, old)
     os.replace(new, PATCH_DIR)
     shutil.rmtree(old, ignore_errors=True)
@@ -356,10 +374,25 @@ def _stage_full(zpath, m):
     apps = [n for n in os.listdir(stage) if n.endswith(".app")]
     if len(apps) != 1: raise RuntimeError("E_UPD_BAD_PACKAGE")
     new_app = os.path.join(stage, apps[0])
-    r = subprocess.run(["/usr/bin/codesign", "--verify", "--deep", new_app], capture_output=True, text=True)
+    # any valid signature passes a plain --verify (an ad-hoc one too): when this app is signed with a certificate, the new one must
+    # satisfy this app's own designated requirement (same identifier, same certificate)
+    req = _designated(APP_BUNDLE)
+    r = subprocess.run(["/usr/bin/codesign", "--verify", "--deep", *(["-R=" + req] if req else []), new_app], capture_output=True, text=True)
     if r.returncode != 0: raise RuntimeError("E_UPD_SIGNATURE: " + (r.stderr or "").strip()[:120])
     subprocess.run(["/usr/bin/xattr", "-dr", "com.apple.quarantine", new_app], capture_output=True)
     _st["staged"] = new_app
+
+
+def _designated(app):
+    """The running app's designated requirement when it rests on a certificate ("identifier ... and certificate leaf = H..."),
+    else "" (ad hoc: the requirement is its own cdhash, which no new build has; the signed manifest covers those)."""
+    if not app or not os.path.isdir(app): return ""
+    r = subprocess.run(["/usr/bin/codesign", "-d", "-r-", app], capture_output=True, text=True)
+    for line in (r.stdout + r.stderr).splitlines():
+        if line.startswith("designated =>"):
+            req = line.split("=>", 1)[1].strip()
+            return req if "certificate" in req else ""
+    return ""
 
 
 def apply():

@@ -76,7 +76,7 @@ Step 'backend, dashboard, helpers'
 Copy-Item -Recurse backend "$A\app\backend"
 Copy-Item -Recurse web "$A\app\web"
 New-Item -ItemType Directory "$A\app\config" | Out-Null
-Copy-Item config\cloud.json, config\glossary.example.txt "$A\app\config\"
+Copy-Item config\cloud.json, config\glossary.example.txt, config\update-keys.txt "$A\app\config\"
 Copy-Item -Recurse windows\helpers "$A\app\bin"
 Get-ChildItem "$A\app" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
 Get-ChildItem "$A\app" -Recurse -File -Include *.pyc | Remove-Item -Force

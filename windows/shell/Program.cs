@@ -75,6 +75,27 @@ namespace Clarie
             catch { return null; }
         }
 
+        /// The patch folder holds exactly a signed hot patch (backend\updsig.py, run from the install, never the patch's own copy).
+        /// Any program the user runs can write that folder, and whatever is there would run as Clarie.
+        static bool PatchIsSigned()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(Python, "-I " + Q(Path.Combine(BundledDir, "backend", "updsig.py")) + " --check-patch " + Q(PatchDir) + " " + Q(BundledDir))
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
+                using (var p = Process.Start(psi))
+                {
+                    var err = p.StandardError.ReadToEnd();
+                    if (!p.WaitForExit(30_000)) { try { p.Kill(); } catch { } return false; }
+                    if (p.ExitCode != 0) Log.Write(err.Trim());
+                    return p.ExitCode == 0;
+                }
+            }
+            catch (Exception e) { Log.Write("hot patch check failed: " + e.Message); return false; }
+        }
+
+        static string Q(string a) => "\"" + a + "\"";
+
         /// Directory the backend runs from: the hot patch when it applies, else the install (packaged) or the repo (dev).
         /// The patch is used only while it matches this install's native shell and is newer than what the install carries;
         /// otherwise it is stale (e.g. left over from before a full update) and removed.
@@ -85,7 +106,8 @@ namespace Clarie
             var b = VersionInfo(BundledDir);
             if (p != null && b != null)
             {
-                if (p.Value.shell == b.Value.shell && p.Value.build > b.Value.build && File.Exists(Path.Combine(PatchDir, "backend", "server.py")))
+                if (p.Value.shell == b.Value.shell && p.Value.build > b.Value.build && File.Exists(Path.Combine(PatchDir, "backend", "server.py"))
+                    && PatchIsSigned())
                     return PatchDir;
                 try { Directory.Delete(PatchDir, true); } catch (Exception e) { Log.Write("stale patch not removed: " + e.Message); }
             }
