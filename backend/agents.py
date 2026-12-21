@@ -346,8 +346,9 @@ def record(client, tool=None, summary=None, session=None, seen_only=False, **det
 
 
 def client_id(arg=None, info=None):
-    """Which agent this is: the launcher's --client argument, else a guess from the MCP clientInfo name."""
-    if arg in BY_ID: return arg
+    """Which agent this is: the launcher's --client argument, else a guess from the MCP clientInfo name.
+    "clarie": an agent answering in Ask Clarie, which was handed the server for that answer (chat.py _mcp_entry)."""
+    if arg in BY_ID or arg == "clarie": return arg
     n = ((info or {}).get("name") or "").lower()
     for key, cid in (("claude-code", "claude-code"), ("claude code", "claude-code"), ("codex", "codex"), ("cursor", "cursor"),
                      ("gemini", "gemini"), ("windsurf", "windsurf"), ("kimi", "kimi"), ("workbuddy", "workbuddy"), ("codebuddy", "workbuddy"),
