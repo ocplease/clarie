@@ -1,8 +1,26 @@
 import Cocoa
 import WebKit
 import Security
+import CryptoKit
 
 let port = 8765
+/// Per-launch secret for the local API (backend/server.py): the backend answers only requests that carry it, so other programs
+/// on this Mac (and web pages, through DNS rebinding) can't use it. The web view gets it once, in the first URL.
+let apiToken: String = {
+    var b = [UInt8](repeating: 0, count: 32)
+    _ = SecRandomCopyBytes(kSecRandomDefault, b.count, &b)
+    return b.map { String(format: "%02x", $0) }.joined()
+}()
+func hmacHex(_ key: String, _ msg: String) -> String {
+    let mac = HMAC<SHA256>.authenticationCode(for: Data(msg.utf8), using: SymmetricKey(data: Data(key.utf8)))
+    return mac.map { String(format: "%02x", $0) }.joined()
+}
+/// A request to the local API, with the token.
+func apiRequest(_ path: String, timeout: TimeInterval = 1) -> URLRequest {
+    var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(path)")!); req.timeoutInterval = timeout
+    req.setValue(apiToken, forHTTPHeaderField: "X-Clarie-Token")
+    return req
+}
 /// Packaged app (made by package.sh): backend, helpers and a private Python live in Contents/Resources.
 /// Development build: the repo next to Clarie.app (or ~/project/...) with its .venv.
 let bundledDir = (Bundle.main.resourcePath ?? "") + "/app"
@@ -25,13 +43,22 @@ func versionInfo(_ dir: String) -> (build: Int, shell: String)? {
           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
     return ((j["build"] as? NSNumber)?.intValue ?? 0, j["shell"] as? String ?? "")
 }
+/// The patch folder holds exactly a signed hot patch (backend/updsig.py, run from the bundle, never the patch's own copy). Any
+/// program the user runs can write that folder, and whatever is there would run with Clarie's screen and microphone permissions.
+func patchIsSigned() -> Bool {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: bundledPython)
+    p.arguments = ["-I", bundledDir + "/backend/updsig.py", "--check-patch", patchDir, bundledDir]
+    p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+    do { try p.run(); p.waitUntilExit(); return p.terminationStatus == 0 } catch { return false }
+}
 /// Directory the backend runs from: the hot patch when it applies, else the bundle (packaged) or the repo (dev).
 func backendDir() -> String {
     guard isPackaged else { return projectDir }
     let fm = FileManager.default
     if let p = versionInfo(patchDir), let b = versionInfo(bundledDir) {
-        if p.shell == b.shell && p.build > b.build && fm.fileExists(atPath: patchDir + "/backend/server.py") { return patchDir }
-        try? fm.removeItem(atPath: patchDir)      // older than the bundle (e.g. after a full update) or built for another shell
+        if p.shell == b.shell && p.build > b.build && fm.fileExists(atPath: patchDir + "/backend/server.py") && patchIsSigned() { return patchDir }
+        try? fm.removeItem(atPath: patchDir)      // older than the bundle (e.g. after a full update), built for another shell, or not signed
     }
     return bundledDir
 }
@@ -155,8 +182,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         p.arguments = [dir + "/backend/server.py"]
         p.currentDirectoryURL = URL(fileURLWithPath: dir + "/backend")
         var env = ProcessInfo.processInfo.environment
-        env["MP_PORT"] = String(port); env["PYTHONUNBUFFERED"] = "1"
-        if isPackaged { env["MP_BIN"] = bundledDir + "/bin"; env["MP_APP_BUNDLE"] = Bundle.main.bundlePath }   // native helpers always come from the bundle
+        env["MP_PORT"] = String(port); env["PYTHONUNBUFFERED"] = "1"; env["MP_TOKEN"] = apiToken
+        if isPackaged { env["MP_BIN"] = bundledDir + "/bin"; env["MP_APP_BUNDLE"] = Bundle.main.bundlePath; env["MP_BUNDLE_DIR"] = bundledDir }   // native helpers and update keys always come from the bundle
         if isPackaged { env["PYTHONDONTWRITEBYTECODE"] = "1"; env["PYTHONNOUSERSITE"] = "1"; env.removeValue(forKey: "PYTHONPATH"); env.removeValue(forKey: "PYTHONHOME") }
         let url = Keychain.get("gateway_url"), tok = Keychain.get("gateway_token"), key = Keychain.get("api_key")
         if !url.isEmpty && !tok.isEmpty { env["ANTHROPIC_BEDROCK_BASE_URL"] = url; env["AWS_BEARER_TOKEN_BEDROCK"] = tok }
@@ -183,11 +210,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         try? x.run(); x.waitUntilExit()
     }
 
+    /// Wait for the backend, and make sure the server on the port is the one started here (it proves it knows the token by
+    /// answering a fresh nonce) before the web view, and the sign-in with it, goes there.
     func waitReady(tries: Int) {
-        var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/api/state")!); req.timeoutInterval = 1
-        URLSession.shared.dataTask(with: req) { _, resp, _ in
+        let nonce = UUID().uuidString
+        var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/api/ping?n=\(nonce)")!); req.timeoutInterval = 1
+        URLSession.shared.dataTask(with: req) { d, resp, _ in
+            var ours = false
+            if (resp as? HTTPURLResponse)?.statusCode == 200, let d = d,
+               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let mac = j["mac"] as? String {
+                ours = mac == hmacHex(apiToken, nonce)
+            }
             DispatchQueue.main.async {
-                if (resp as? HTTPURLResponse)?.statusCode == 200 { self.web.load(URLRequest(url: URL(string: "http://127.0.0.1:\(port)/")!)) }
+                if ours { self.web.load(URLRequest(url: URL(string: "http://127.0.0.1:\(port)/?t=\(apiToken)")!)) }
                 else if tries < 60 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.waitReady(tries: tries + 1) } }
                 else { self.web.loadHTMLString(messageHTML("Clarie 启动失败,请退出后重新打开"), baseURL: nil) }
             }
@@ -230,8 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func recordingActive() -> Bool {
         var active = false
         let sem = DispatchSemaphore(value: 0)
-        var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/api/state")!); req.timeoutInterval = 1
-        URLSession.shared.dataTask(with: req) { d, _, _ in
+        URLSession.shared.dataTask(with: apiRequest("/api/state")) { d, _, _ in
             if let d = d, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], j["live_sid"] is String { active = true }
             sem.signal()
         }.resume(); _ = sem.wait(timeout: .now() + 1.5)

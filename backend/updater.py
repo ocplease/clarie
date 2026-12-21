@@ -24,8 +24,8 @@ dashboard reads the manifest itself in the app's web view, which goes through al
 from_browser(); and when a download is held back, it downloads the file and hands it to receive() (the site sends CORS headers
 for /updates/*). Either way only files under the manifest's own folder are taken, each checked against its sha256.
 """
-import os, re, json, time, shutil, hashlib, threading, subprocess, tempfile, zipfile, http.client, urllib.error, urllib.request
-import core
+import os, re, json, time, shutil, hashlib, threading, subprocess, zipfile, http.client, urllib.error, urllib.request
+import core, updsig
 
 SUPPORT = core.APP_SUPPORT
 PATCH_DIR = os.path.join(SUPPORT, "patch")          # main.swift (windows/shell) runs the backend from here when it is newer than the bundle
@@ -36,6 +36,16 @@ if core.IS_WIN and not os.environ.get("MP_UPDATE_URL"): MANIFEST_URL = MANIFEST_
 APP_BUNDLE = os.environ.get("MP_APP_EXE" if core.IS_WIN else "MP_APP_BUNDLE", "")
 CHECK_EVERY = 2 * 3600       # also whenever the window comes forward (the dashboard asks, at most every 15 min)
 UA = {"User-Agent": "Clarie-Updater"}
+# Signed updates (updsig.py): the public keys come from the bundle the app shell started from (MP_BUNDLE_DIR: the signed .app's
+# Resources/app, or the install's app folder), never from a hot patch, which could carry keys of its own.
+BUNDLE_DIR = os.environ.get("MP_BUNDLE_DIR") or core.ROOT
+
+
+def keys(): return updsig.load_keys(BUNDLE_DIR)
+
+
+def _signed(m):
+    if not updsig.manifest_ok(m, keys()): raise ValueError("bad signature")
 
 # A download that fails because of the network is retried by itself instead of showing "Retry update". The usual cause on
 # company networks: a security proxy (Zscaler, Netskope, …) holds a new file while it scans it in a sandbox and answers with
@@ -120,6 +130,7 @@ def check(force=False):
         req = urllib.request.Request(MANIFEST_URL + ("&" if "?" in MANIFEST_URL else "?") + q, headers=UA)
         with urllib.request.urlopen(req, timeout=15) as r: m = json.loads(r.read())
         if not isinstance(m, dict) or not m.get("build"): raise ValueError("bad manifest")
+        _signed(m)
         _st["checked"] = _st["tried"] = time.time(); _st["check_error"] = ""; _st["via"] = ""
         _take(m)
     except Exception as e:
@@ -149,6 +160,7 @@ def from_browser(m):
     if not _st["check_error"] and _st["checked"]: return status()          # the backend's own check works: it has the manifest
     try:
         if not isinstance(m, dict) or int(m.get("build") or 0) <= 0: raise ValueError("no build")
+        _signed(m)
         for k in ("patch", "full"):
             it = m.get(k)
             if it is None: continue
@@ -156,7 +168,7 @@ def from_browser(m):
                     or not re.fullmatch(r"[0-9a-f]{64}", str(it.get("sha256") or "").lower()) or int(it.get("size") or 0) <= 0:
                 raise ValueError(f"bad {k}")
     except (TypeError, ValueError) as e:
-        raise RuntimeError(f"更新信息无效({e})")
+        raise RuntimeError(f"E_UPD_BAD_MANIFEST ({e})")
     print("update manifest from the web view: build", m.get("build"), flush=True)
     _st["via"] = "browser"
     _take(m)
@@ -173,9 +185,9 @@ def receive(k, build, src, n):
     src, checked against the manifest's sha256, put where _download looks for it first; then the retry loop takes it at once."""
     m = _st["manifest"] or {}
     if k != kind(m) or str(build) != str(m.get("build")) or _st["state"] not in ("downloading", "waiting"):
-        raise RuntimeError("不是正在下载的更新")
+        raise RuntimeError("E_UPD_NOT_DOWNLOADING")
     it = m[k]; want = (it.get("sha256") or "").lower(); size = int(it.get("size") or 0)
-    if n != size: raise RuntimeError("文件大小不对")
+    if n != size: raise RuntimeError("E_UPD_SIZE")
     os.makedirs(WORK, exist_ok=True)
     dest = _dest(k, m); tmp = dest + ".web"; h = hashlib.sha256(); left = n
     try:
@@ -184,7 +196,7 @@ def receive(k, build, src, n):
                 b = src.read(min(left, 1 << 20))
                 if not b: break
                 f.write(b); h.update(b); left -= len(b)
-        if left or h.hexdigest() != want: raise RuntimeError("下载的文件校验失败")
+        if left or h.hexdigest() != want: raise RuntimeError("E_UPD_CHECKSUM")
         os.replace(tmp, dest)
     finally:
         try: os.remove(tmp)
@@ -210,8 +222,8 @@ def install():
             if _st.get("wait"): _wake.set()
             return status()
         k = kind()
-        if not k: raise RuntimeError("已是最新版本")
-        if busy(): raise RuntimeError("正在录制或处理会议,完成后再更新")
+        if not k: raise RuntimeError("E_UPD_LATEST")
+        if busy(): raise RuntimeError("E_UPD_BUSY")
         if k == "full" and not can_replace_app(): raise RuntimeError("MANUAL")
         _st["failed"] = ""
         _wake.clear()
@@ -240,7 +252,7 @@ def _download_retrying(k, m):
         except Held as e:
             tries += 1; waited = time.time() - t0
             print(f"update download held ({e.reason}, try {tries}, {int(waited)}s):", e.detail, flush=True)
-            if waited > GIVE_UP: raise RuntimeError(("网络安全检查一直没有放行更新文件" if e.reason == "scan" else "网络一直连不上") + f"({e.detail})")
+            if waited > GIVE_UP: raise RuntimeError(("E_UPD_SCAN_HELD" if e.reason == "scan" else "E_UPD_OFFLINE") + f" ({e.detail})")
             loud = waited < HOLD_WAIT
             delay = (HOLD_STEPS[min(tries, len(HOLD_STEPS)) - 1] if loud else QUIET_EVERY)
             _set(state="downloading" if loud else "waiting", progress=0.0, error="",
@@ -268,13 +280,13 @@ def _install(k, m):
         _set(state="ready")       # both kinds wait for the user to click Restart (apply()): no restart they didn't ask for
     except Exception as e:
         print("update failed:", repr(e), flush=True)
-        why = str(e) if type(e) is RuntimeError else "网络问题(" + type(getattr(e, "reason", None) or e).__name__ + ")"
-        _set(state="error", error=f"更新失败:{why}。点击重试。", progress=0.0, wait=None)
+        why = str(e) if type(e) is RuntimeError else "E_UPD_NETWORK (" + type(getattr(e, "reason", None) or e).__name__ + ")"
+        _set(state="error", error=f"E_UPD_FAILED: {why}", progress=0.0, wait=None)
 
 
 def _download(item, dest):
     url, want, size = item["url"], (item.get("sha256") or "").lower(), int(item.get("size") or 0)
-    if not url.startswith("https://") or not want: raise RuntimeError("更新信息无效")
+    if not url.startswith("https://") or not want: raise RuntimeError("E_UPD_BAD_MANIFEST")
     if os.path.exists(dest) and (not size or os.path.getsize(dest) == size) and _sha256(dest) == want:
         return dest                                  # already here from an earlier try (a failed install keeps the installer)
     h, got, head = hashlib.sha256(), 0, b""
@@ -298,7 +310,7 @@ def _download(item, dest):
         # A plain 404 / 410 means the file isn't there: that is an error worth showing.
         if e.code in (403, 407, 429) or e.code >= 500 or (hint and _SCAN.search(hint)):
             raise Held("scan" if e.code in (403, 407) or _SCAN.search(hint) else "net", f"HTTP {e.code} {hint}".strip())
-        raise RuntimeError(f"服务器返回 HTTP {e.code}")
+        raise RuntimeError(f"E_UPD_HTTP ({e.code})")
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, OSError) as e:
         if isinstance(e, OSError) and not isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError)) \
                 and getattr(e, "errno", None) in (2, 13, 28, 30): raise       # missing dir / no permission / disk full: not the network
@@ -307,7 +319,7 @@ def _download(item, dest):
     if size and got != size: raise Held("net", f"incomplete {got}/{size}")
     if h.hexdigest() != want:
         if head.lstrip()[:1] == b"<": raise Held("scan", "page instead of file " + _page_hint(head))
-        raise RuntimeError("下载的文件校验失败,请重试")
+        raise RuntimeError("E_UPD_CHECKSUM")
     os.replace(dest + ".part", dest)
     return dest
 
@@ -337,12 +349,18 @@ def _apply_patch(zpath, m):
     shutil.rmtree(new, ignore_errors=True); shutil.rmtree(old, ignore_errors=True)
     with zipfile.ZipFile(zpath) as z:
         for n in z.namelist():
-            if n.startswith("/") or ".." in n.split("/"): raise RuntimeError("更新包内容无效")
+            if n.startswith("/") or ".." in n.split("/"): raise RuntimeError("E_UPD_BAD_PACKAGE")
         z.extractall(new)
     with open(os.path.join(new, "version.json"), encoding="utf-8") as f: v = json.load(f)
     if int(v.get("build") or 0) != int(m["build"]) or v.get("shell") != current().get("shell") \
             or not os.path.isfile(os.path.join(new, "backend", "server.py")):
-        shutil.rmtree(new, ignore_errors=True); raise RuntimeError("更新包与当前版本不匹配")
+        shutil.rmtree(new, ignore_errors=True); raise RuntimeError("E_UPD_MISMATCH")
+    # what the app shell checks before every launch from the patch (updsig.check_patch): the signed manifest and the zip itself
+    sd = os.path.join(new, updsig.SIGNED); os.makedirs(sd)
+    shutil.copyfile(zpath, os.path.join(sd, "patch.zip"))
+    with open(os.path.join(sd, "manifest.json"), "w", encoding="utf-8") as f: json.dump(m, f, ensure_ascii=False)
+    why = updsig.check_patch(new, keys())
+    if why: shutil.rmtree(new, ignore_errors=True); raise RuntimeError("E_UPD_SIGNATURE: " + why)
     if os.path.exists(PATCH_DIR): os.replace(PATCH_DIR, old)
     os.replace(new, PATCH_DIR)
     shutil.rmtree(old, ignore_errors=True)
@@ -354,23 +372,38 @@ def _stage_full(zpath, m):
     stage = os.path.join(WORK, "full"); shutil.rmtree(stage, ignore_errors=True); os.makedirs(stage)
     subprocess.run(["/usr/bin/ditto", "-x", "-k", zpath, stage], check=True, capture_output=True)   # keeps permissions, symlinks
     apps = [n for n in os.listdir(stage) if n.endswith(".app")]
-    if len(apps) != 1: raise RuntimeError("更新包内容无效")
+    if len(apps) != 1: raise RuntimeError("E_UPD_BAD_PACKAGE")
     new_app = os.path.join(stage, apps[0])
-    r = subprocess.run(["/usr/bin/codesign", "--verify", "--deep", new_app], capture_output=True, text=True)
-    if r.returncode != 0: raise RuntimeError("新版本签名校验失败:" + (r.stderr or "").strip()[:120])
+    # any valid signature passes a plain --verify (an ad-hoc one too): when this app is signed with a certificate, the new one must
+    # satisfy this app's own designated requirement (same identifier, same certificate)
+    req = _designated(APP_BUNDLE)
+    r = subprocess.run(["/usr/bin/codesign", "--verify", "--deep", *(["-R=" + req] if req else []), new_app], capture_output=True, text=True)
+    if r.returncode != 0: raise RuntimeError("E_UPD_SIGNATURE: " + (r.stderr or "").strip()[:120])
     subprocess.run(["/usr/bin/xattr", "-dr", "com.apple.quarantine", new_app], capture_output=True)
     _st["staged"] = new_app
+
+
+def _designated(app):
+    """The running app's designated requirement when it rests on a certificate ("identifier ... and certificate leaf = H..."),
+    else "" (ad hoc: the requirement is its own cdhash, which no new build has; the signed manifest covers those)."""
+    if not app or not os.path.isdir(app): return ""
+    r = subprocess.run(["/usr/bin/codesign", "-d", "-r-", app], capture_output=True, text=True)
+    for line in (r.stdout + r.stderr).splitlines():
+        if line.startswith("designated =>"):
+            req = line.split("=>", 1)[1].strip()
+            return req if "certificate" in req else ""
+    return ""
 
 
 def apply():
     """The user clicked Restart. Patch unpacked: {"reload": True}, the dashboard asks the app to restart the backend from it.
     Full update staged: arm the swap script; the dashboard then quits the app and the script reopens the new one."""
     if _st["state"] == "ready" and kind() == "patch":
-        if busy(): raise RuntimeError("正在录制或处理会议,完成后再重启")
+        if busy(): raise RuntimeError("E_UPD_BUSY_RESTART")
         return {"ok": True, "reload": True}
     new_app = _st.get("staged")
-    if _st["state"] != "ready" or kind() != "full" or not new_app or not os.path.exists(new_app): raise RuntimeError("没有待安装的更新")
-    if busy(): raise RuntimeError("正在录制或处理会议,完成后再更新")
+    if _st["state"] != "ready" or kind() != "full" or not new_app or not os.path.exists(new_app): raise RuntimeError("E_UPD_NOTHING")
+    if busy(): raise RuntimeError("E_UPD_BUSY")
     if core.IS_WIN: return _apply_windows(new_app)
     script = os.path.join(WORK, "swap.sh")
     with open(script, "w") as f: f.write(_SWAP)
@@ -427,7 +460,7 @@ def _launch_windows(app_pid, setup, exe, patch, build, extra_args=""):
         err = RuntimeError(f"exit code {p.returncode}"); print("update script ended at once:", p.returncode, flush=True)
     try: os.remove(RESULT)
     except OSError: pass
-    raise RuntimeError(f"无法启动更新程序({err})。请从官网下载安装包更新。")
+    raise RuntimeError(f"E_UPD_LAUNCH ({err})")
 
 
 def failed():
@@ -443,8 +476,8 @@ def failed():
         except OSError: pass
         return ""
     if r.get("state") == "applying":
-        return "" if time.time() - float(r.get("at") or 0) < 300 else "更新程序没有运行"      # still at it / never ran
-    return f"安装程序退出码 {r.get('code')}" if r.get("code") not in (None, "") else (r.get("msg") or "安装没有完成")
+        return "" if time.time() - float(r.get("at") or 0) < 300 else "E_UPD_NOT_RUN"      # still at it / never ran
+    return f"E_UPD_INSTALLER_EXIT {r.get('code')}" if r.get("code") not in (None, "") else (r.get("msg") or "E_UPD_INCOMPLETE")
 
 
 # Windows: the full update, run by powershell.exe -EncodedCommand (see _launch_windows). Cmdlets and properties only (no .NET

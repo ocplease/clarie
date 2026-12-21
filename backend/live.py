@@ -6,7 +6,7 @@ Pause / resume (the stop square on the meeting page, then Resume): SIGUSR1 stops
 paused, but this process stays up with its model, transcript and clock; SIGUSR2 starts a new capture into the next segment
 (raw.2.mp4, ...). The clock only counts recorded audio, so on finishing the segments are joined into raw.mp4 and the
 subtitle times still line up with the video. (Windows: the same commands arrive as lines on stdin, see core.send_ctl.)"""
-import argparse, collections, json, os, re, subprocess, sys, threading, time
+import argparse, collections, json, os, re, subprocess, threading, time
 import numpy as np
 import core, sentences
 from core import emit, log
@@ -228,6 +228,20 @@ emit(ev="status", msg="ready")
 # translated, together with the sentences before them (whose subtitles may then be corrected).
 mode = core.llm_mode()
 live_rows = {}
+PARTIAL = os.path.join(SD, "live_cues.partial.json")
+
+
+def keep_partial():
+    """Every 20 s, the transcript so far, so a recording whose process dies still shows what was said. Kept apart from
+    live_cues.json (written once, complete, at the end): following up an interrupted recording transcribes all of it."""
+    n = -1
+    while True:
+        time.sleep(20)
+        with llock:
+            if len(live_rows) == n: continue
+            rows = [dict(live_rows[k]) for k in sorted(live_rows)]; n = len(rows)
+        try: core.write_json(PARTIAL, rows)
+        except OSError as e: log("partial transcript not saved:", e)
 llock = threading.Lock()
 inflight = [0]         # final Whisper lines handed to the recognizer and not back yet
 sent_n = 0
@@ -492,6 +506,7 @@ def ticker():
 
 
 threading.Thread(target=ticker, daemon=True).start()
+threading.Thread(target=keep_partial, daemon=True).start()
 emit(ev="listening")
 for raw in source():
     if raw is None:                    # paused: the audio breaks here, so the line being spoken ends now
@@ -575,8 +590,10 @@ while time.time() < end:
         if not pending and not inflight[0]: break
     time.sleep(0.2)
 asm.flush(); tr.stop(timeout=60)
-rows = [live_rows[k] for k in sorted(live_rows)]
-json.dump(rows, open(os.path.join(SD, "live_cues.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+with llock: rows = [live_rows[k] for k in sorted(live_rows)]
+core.write_json(os.path.join(SD, "live_cues.json"), rows)       # complete: post.py follows the meeting up from it
+try: os.remove(PARTIAL)
+except OSError: pass
 if overlay and overlay.poll() is None: overlay.terminate()
 join_segments()
 emit(ev="live_done", cues=len(rows), duration=round(clock, 1), has_video=os.path.exists(RAW) and os.path.getsize(RAW) > 2000)

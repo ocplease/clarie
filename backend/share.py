@@ -16,7 +16,7 @@ The cloud is reached through the mp-share Edge Function and the mp_* database fu
 A background loop asks the cloud every POLL seconds what changed (mp_share_changes) and syncs those meetings, and any
 meeting changed here (kick)."""
 import os, json, time, hashlib, datetime, threading, urllib.request, urllib.error
-import core, notes
+import core, store, notes
 import todos as TD
 
 POLL = 15                       # seconds between "what changed?" checks while something is shared
@@ -76,9 +76,7 @@ def _h(text): return hashlib.sha1((text or "").encode("utf-8")).hexdigest()
 def _fields(t): return {k: t.get(k) for k in FIELDS if k in t}
 
 
-def _json(sid, name, default):
-    try: return json.load(open(os.path.join(core.sdir(sid), name), encoding="utf-8"))
-    except Exception: return default
+def _json(sid, name, default): return store.read_json(sid, name, default)
 
 
 def _langs(sid, m):
@@ -189,7 +187,10 @@ def sync(sid):
 
 def _sync_todos(sid, s, b):
     mid, synced = s["id"], s.setdefault("todos", {})
-    cloud = {t["id"]: t for t in b.get("todos") or []}
+    cloud = {}
+    for t in b.get("todos") or []:
+        if isinstance(t, dict) and TD.valid_id(t.get("id")): cloud[t["id"]] = t
+        else: core.log("share: skipped a to-do with an invalid id", sid, repr((t or {}).get("id") if isinstance(t, dict) else t)[:60])
     local = {t["id"]: t for t in TD.load(sid) if t.get("id")}
     changed = False
 
@@ -327,7 +328,7 @@ def _emit(ev):
 
 
 def shared_sids():
-    return [d for d in os.listdir(core.DATA) if not d.startswith(".") and ((core.read_meta(d) or {}).get("share") or {}).get("id")]
+    return [m["id"] for m in store.meetings() if (m.get("share") or {}).get("id")]
 
 
 def _loop():

@@ -8,7 +8,7 @@ pauses, lines stay short, and networks that block WebSockets don't matter.
   not charged twice. When that doesn't help, or the credits are used up, cloud subtitles end for this meeting: on_stop(code,
   why). A line the speech service can't recognize is skipped. Either way `incomplete` is set: live.py then has the recording
   transcribed after the meeting."""
-import json, queue, threading, time
+import json, queue, threading
 import numpy as np
 import core, wsclient
 from cloudasr import FATAL, _json, _why

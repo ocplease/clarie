@@ -33,12 +33,14 @@ namespace Clarie
             };
             var env = psi.EnvironmentVariables;
             env["MP_PORT"] = Paths.Port.ToString();
+            env["MP_TOKEN"] = Paths.Token;
             env["PYTHONUNBUFFERED"] = "1";
             env["PYTHONIOENCODING"] = "utf-8";
             env["PYTHONUTF8"] = "1";                   // open() and pipes default to UTF-8, not the ANSI code page
             env["MP_PLATFORM"] = "windows";
             env["MP_BIN"] = Paths.Bin;
-            env["MP_APP_EXE"] = Paths.Exe;             // the backend runs it to bring the window forward (and to find the install for updates)
+            env["MP_APP_EXE"] = Paths.Exe;
+            if (Paths.IsPackaged) env["MP_BUNDLE_DIR"] = Paths.BundledDir;   // update keys come from the install, never from a hot patch             // the backend runs it to bring the window forward (and to find the install for updates)
             if (Paths.IsPackaged)
             {
                 env["PYTHONDONTWRITEBYTECODE"] = "1"; env["PYTHONNOUSERSITE"] = "1";

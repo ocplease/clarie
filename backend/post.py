@@ -60,7 +60,9 @@ For EACH numbered line output:
 Natural, concise spoken {name}; if a line is already in {name}, keep it. Translate every numbered line, even a short or unfinished
 fragment (translate it as the same fragment). Keep product/code names, abbreviations and person names in their original form.
 No explanations. Output only the <c> elements."""
-    B = 40; out = [""] * len(rows)          # 40 lines per request: fewer round trips than 20 (a 26-min meeting: ~24 s instead of ~31 s)
+    # 40 lines per request: fewer round trips than 20 (a 26-min meeting: ~24 s instead of ~31 s); the user's own agent starts a
+    # process per request: 150
+    B = 150 if core.engine_for()[0] == "agent" else 40; out = [""] * len(rows)
     todo = [i for i in (range(len(rows)) if only is None else only) if 0 <= i < len(rows) and (rows[i].get("orig") or "").strip()]
 
     def one(chunk):
@@ -96,7 +98,7 @@ def write_md_files(mins, rows_by_lang, info, archive_name=None):
     """minutes.md (original language) and minutes.<l>.md, each with the transcript in that language; copied to the archive."""
     for l, m_ in mins.items():
         fn = "minutes.md" if l == BASE else f"minutes.{l}.md"
-        open(J(fn), "w", encoding="utf-8").write(core.build_md(m_, l if l in core.MD_L else "en", info, rows_by_lang.get(l)))
+        core.write_text(J(fn), core.build_md(m_, l if l in core.MD_L else "en", info, rows_by_lang.get(l)))
         if archive_name: shutil.copy(J(fn), os.path.join(core.ARCHIVE, archive_name + (".md" if l == BASE else f".{l}.md")))
 
 
@@ -118,7 +120,7 @@ if args.add_lang:      # ---------------------------------------------- add a la
     stage("refine", 0.02, core.lang_name(L))
     try:
         rows = json.load(open(J("cues.json"), encoding="utf-8")); base_mn = json.load(open(J("minutes.json"), encoding="utf-8"))
-    except Exception: fail("这场会议还没有跟进结果 / This meeting hasn't been followed up yet.")
+    except Exception: fail("E_NOT_FOLLOWED_UP")
     BASE = META0.get("base_lang") or "zh"                       # older meetings wrote their first minutes in Chinese
     ORIG = META0.get("orig_lang") or core.orig_lang(rows, META0.get("lang") or BASE)
     free = core.free_lang(L, ORIG)
@@ -138,16 +140,16 @@ if args.add_lang:      # ---------------------------------------------- add a la
     if L != BASE: mt.start()
     if L != ORIG:          # subtitles: the original language needs no translation
         tr = translate_cues(rows, L, lambda f: stage("refine", 0.05 + 0.9 * f, core.lang_name(L)))
-        if rows and not any(tr): fail("翻译失败,请稍后重试 / Translation failed, please try again.")
-        json.dump(tr, open(J(f"cues.{L}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        if rows and not any(tr): fail("E_TRANSLATE_FAILED")
+        core.write_json(J(f"cues.{L}.json"), tr)
     stage("minutes", 0.1, core.lang_name(L))
     if L == BASE: mn_l = base_mn
     else:
         mt.join()
         if isinstance(mres.get("err"), core.CreditError): fail("INSUFFICIENT_CREDITS")
-        if "mn" not in mres: log("minutes translation failed", mres.get("err")); fail("翻译纪要失败,请稍后重试 / Couldn't translate the minutes, please try again.")
+        if "mn" not in mres: log("minutes translation failed", mres.get("err")); fail("E_MINUTES_TRANSLATE_FAILED")
         mn_l = mres["mn"]
-        json.dump(mn_l, open(J(f"minutes.{L}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        core.write_json(J(f"minutes.{L}.json"), mn_l)
     if not free:
         try: core.charge_translation(SID, L)
         except core.CreditError: fail("INSUFFICIENT_CREDITS")
@@ -166,7 +168,7 @@ if args.add_lang:      # ---------------------------------------------- add a la
     emit(ev="done", session=SID, title=META0.get("title", "")); sys.exit(0)
 
 
-if not os.path.exists(SRC): log("recording not found:", SRC); fail("找不到录制文件,请重新导入或录制。")
+if not os.path.exists(SRC): log("recording not found:", SRC); fail("E_NO_RECORDING_FILE")
 
 
 def live_rows():
@@ -201,7 +203,7 @@ H = c.streams.video[0].codec_context.height if has_video else 0
 dur = float(c.duration / 1e6) if c.duration else 0.0
 c.close()
 core.update_meta(SID, no_audio=n_aud == 0)      # the app hides "Follow up" for these: running it again can't help
-if n_aud == 0: fail("录制文件里没有声音,请检查后重新导入或录制。")
+if n_aud == 0: fail("E_NO_AUDIO")
 cmd = [FF, "-v", "error", "-i", SRC]
 if n_aud >= 2: cmd += ["-filter_complex", "[0:a:0][0:a:1]amix=inputs=2:duration=longest:normalize=0[a]", "-map", "[a]"]
 cmd += ["-ac", "1", "-ar", "16000", "-f", "f32le", "-"]
@@ -253,7 +255,7 @@ def my_voice(hop=0.05):
             if (last + 1 - i) * hop >= 0.3: spans.append([round(i * hop, 2), round((last + 1) * hop, 2)])
             i = j
         out = {"me": spans, "mic_level": round(lm, 5)}
-        json.dump(out, open(f, "w", encoding="utf-8"))
+        core.write_json(f, out, indent=None)
         log("my voice: %d stretches, %.0f s" % (len(spans), sum(b - a for a, b in spans)))
         return out
     except Exception as e:
@@ -381,16 +383,16 @@ if args.burn_only:      # "Export with subtitles": a copy with burned-in subtitl
 # ------------------------------------------------------------------ 1b. fail fast if the LLM is unusable
 # (Clarie's model, or the user's own agent when it does the work: core.work_engine; not signed in to it is reported as such)
 if not core.work_engine():
-    fail("请先登录(左下角),然后点「重新处理」")
+    fail("E_SIGN_IN_REPROCESS")
 log("AI work by:", core.work_engine())
 try:
     core.llm("Reply with OK.", "ping", model=core.POST_MODEL, max_tokens=8, effort="low", retries=1)
 except localagent.AgentLogin as e:
     fail(str(e))
 except core.CreditError:
-    fail("INSUFFICIENT_CREDITS: 额度不足,请在「升级」里选择 Pro / Max 方案后点「重新处理」。录制/导入的文件已保留。")
-except core.AuthExpired as e:
-    fail(str(e) + ",然后点「重新处理」。录制/导入的文件已保留。")
+    fail("INSUFFICIENT_CREDITS")
+except core.AuthExpired:
+    fail("E_LOGIN_EXPIRED_KEPT")
 except Exception as e:
     log("model check failed:", e)
     fail("NET_MODEL_KEPT")       # NET_* code words: the dashboard words them in the user's language (errT)
@@ -498,7 +500,7 @@ if ENGINE == "apple":      # macOS built-in recognizer transcribes the whole rec
     p.wait()
     try: os.remove(wav)
     except Exception: pass
-    if err and not rows: log("speech recognition failed:", err); fail("语音识别失败,请稍后点「重新处理」。录制/导入的文件已保留。")
+    if err and not rows: log("speech recognition failed:", err); fail("E_ASR_FAILED")
     segs = []
 # Whisper prompt = the previous segment's text (same as live). A "Names and terms: ..." prompt made Whisper answer
 # "Names and terms." or nothing for whole 10 s segments: on a 65 s test meeting 30 s of speech vanished from the video.
@@ -510,27 +512,28 @@ for k, (a, b) in enumerate(segs):
         if rows and rows[-1]["orig"].lower() == text.lower(): rows[-1]["t1"] = b / SR - 0.1
         else: rows.append({"t0": a / SR + 0.1, "t1": b / SR - 0.1, "orig": text, "lang": r.get("language", "")})
     if k % 10 == 0: stage("asr", k / max(1, len(segs)), "%d/%d utterances" % (k, len(segs)))
-json.dump(rows, open(os.path.join(SD, "raw_cues.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+core.write_json(os.path.join(SD, "raw_cues.json"), rows)
 stage("asr", 1.0, "%d subtitles" % len(rows))
-if not rows: fail("没有识别到语音(未扣额度)。如果会议不是英语,请在导入/录制时选择会议语言后点「重新处理」。" if ENGINE == "apple" else "没有识别到语音(未扣额度)。请确认录制文件里有人说话后点「重新处理」。")
+if not rows: fail("E_NO_SPEECH_LANG" if ENGINE == "apple" else "E_NO_SPEECH")
 VOICE = my_voice()
 tag_speakers(rows, VOICE)
 ORIG = core.orig_lang(rows, (core.read_meta(SID) or {}).get("lang") or "en"); BASE = ORIG
 if FOLLOW == ORIG: FOLLOW = None          # "translate" into the language that was spoken: that's the original
 ORIG_NAME = core.lang_name(ORIG)
-# ------------------------------------------------------------------ 2b. credits: charged only once speech was recognized (Clarie cloud; reprocessing is charged again)
+# ------------------------------------------------------------------ 2b. credits: charged only once speech was recognized (Clarie cloud; reprocessing is charged again,
+# but not a retry of a run that already paid for this transcript and then failed: core.charge_meeting_once)
 try:
-    ch = core.charge_meeting(SID, dur / 60.0)
-    if ch: core.update_meta(SID, credits_charged=(core.read_meta(SID) or {}).get("credits_charged", 0) + (ch.get("charged") or 0)); emit(ev="credits", **ch)
-except core.AuthExpired as e:
-    fail(str(e) + ",然后点「重新处理」。录制/导入的文件已保留。")
+    ch = core.charge_meeting_once(SID, dur / 60.0, core.transcript_key(rows, dur / 60.0))
+    if ch: emit(ev="credits", **ch)
+except core.AuthExpired:
+    fail("E_LOGIN_EXPIRED_KEPT")
 except core.CreditError:
-    fail("INSUFFICIENT_CREDITS: 本次会议需要 %d 额度,当前额度不足。请在「升级」里选择 Pro / Max 方案后点「重新处理」。" % core.meeting_cost(dur / 60.0))
+    fail("INSUFFICIENT_CREDITS")
 except Exception as e:
     log("credit check failed:", e)
     fail("NET_CREDITS_KEPT")
 
-if not core.work_engine(): fail("请先登录(左下角),然后点「重新处理」")
+if not core.work_engine(): fail("E_SIGN_IN_REPROCESS")
 ME = TD.profile()
 
 # ------------------------------------------------------------------ 2c. who is in the meeting and who spoke: screenshots of the meeting window
@@ -632,7 +635,10 @@ Rules:
 - If the utterance is only noise/filler/hallucination (e.g. a stray "Thank you", keyword lists), return empty <o></o>{"<t></t>" if TARGET else ""}.
 """ + (f"""- <t>: natural, concise spoken {TARGET} for subtitles (if the utterance is already in {TARGET}, keep it). Keep product/code names, abbreviations and person names in original form. No explanations, no notes, no mention of errors.
 """ if TARGET else "- No explanations, no notes, no mention of errors.\n") + """Output only the <c> elements."""
-BATCH = 16
+# 16 lines a request on Clarie's model. The user's own agent (Claude Code, Codex) starts a new process for every request, which
+# takes seconds: much bigger batches, so an hour-long meeting is a handful of runs instead of dozens.
+AGENT_WORK = core.engine_for()[0] == "agent"
+BATCH = 80 if AGENT_WORK else 16
 
 
 def refine_batch(bi):
@@ -674,8 +680,8 @@ miss = sum(1 for r in final_rows if TARGET and not r.get("zh"))
 # a new transcript: translations made for the previous one no longer line up with it
 for f in os.listdir(SD):
     if re.fullmatch(r"(cues|minutes)\.[\w-]+\.(json|md)", f): os.remove(J(f))
-json.dump([{k: v for k, v in r.items() if k != "zh"} for r in final_rows], open(J("cues.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-if TARGET: json.dump([r.get("zh") or "" for r in final_rows], open(J(f"cues.{FOLLOW}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+core.write_json(J("cues.json"), [{k: v for k, v in r.items() if k != "zh"} for r in final_rows])
+if TARGET: core.write_json(J(f"cues.{FOLLOW}.json"), [r.get("zh") or "" for r in final_rows])
 core.write_srt([{k: v for k, v in r.items() if k != "zh"} for r in final_rows], J("bilingual.srt"))     # the video's own track: the original
 core.update_meta(SID, orig_lang=ORIG, base_lang=BASE, target_lang=core.tcode(FOLLOW) if FOLLOW else None)
 stage("refine", 1.0, "%d subtitles (%d without translation)" % (len(final_rows), miss))
@@ -710,9 +716,14 @@ for a in mn.get("action_items", []):
     ids.add(i_)
     todos.append(dict({k: v for k, v in a.items() if k != "due_date"}, id=i_, due_date=due_iso(a), done=bool(o.get("done")),
                       **({"mine": o["mine"]} if isinstance(o.get("mine"), bool) else {})))     # "+ Me" / "Not mine" taps survive too
-json.dump(mn, open(os.path.join(SD, "minutes.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-notes.reset_docs(SID)          # the Notes tab now shows these minutes; what the user typed is kept as my-notes.md
-json.dump(todos, open(os.path.join(SD, "todos.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+with core.data_lock():         # the dashboard and agents (mcp_server.py) edit to-dos and minutes under the same lock
+    # a check mark set in the dashboard while this ran is kept
+    for t_ in todos:
+        o_ = next((x for x in TD._read(SID) if x.get("id") == t_["id"]), None)
+        if o_ is not None: t_["done"] = bool(o_.get("done"))
+    core.write_json(os.path.join(SD, "minutes.json"), mn)
+    notes.reset_docs(SID)          # the Notes tab now shows these minutes; what the user typed is kept as my-notes.md
+    core.write_json(os.path.join(SD, "todos.json"), todos)
 title = META0.get("cal_title") or mn.get("title") or META0.get("title") or "会议"
 core.update_meta(SID, title=title)
 mins = {BASE: mn}
@@ -728,7 +739,7 @@ if FOLLOW:
             nm = (p_.get("name") or "").lower()
             p_["action_items"] = sum(1 for a in r_.get("action_items", []) if nm and nm in (a.get("owner") or "").lower())
         mins[FOLLOW] = r_
-        json.dump(r_, open(J(f"minutes.{FOLLOW}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        core.write_json(J(f"minutes.{FOLLOW}.json"), r_)
     except Exception as e: log("minutes translation failed", FOLLOW, e)
 # earlier meetings' to-dos: close the ones this meeting finished or cancelled, move deadlines (todo_sync.py); never fails the meeting
 if not META0.get("sample"):
@@ -756,17 +767,11 @@ if prev and os.path.abspath(prev) != os.path.abspath(os.path.join(core.ARCHIVE, 
         except OSError: pass
     old_name = os.path.basename(prev)[:-3]
 else: old_name = None
-# index
-rd = os.path.join(core.ARCHIVE, "README.md")
-head = ["# 会议记录索引(MeetingMinutes)", "", "> 转写为本地 Whisper 识别 + 大模型精调/翻译,说话人为自动识别(可能有误),人名/缩写可能有误;纪要为自动生成,请以会议原始记录为准。", "",
-        "| 日期 | 主题 | 时长 | 文件 | 带字幕视频 |", "|---|---|---|---|---|"]
-old = [l for l in open(rd, encoding="utf-8").read().splitlines() if re.match(r"\| 20\d\d-", l)] if os.path.exists(rd) else []
-old = [l for l in old if f"({name}.md)" not in l and not (old_name and f"({old_name}.md)" in l)]
+# index (the server changes it too when a meeting is deleted: core.update_archive_index keeps it under the lock)
 new = f"| {date} | {title} | {mmss(dur)} | [{name}.md]({name}.md) | `{final_video.replace(os.path.expanduser('~'), '~') if final_video else '无'}` |"
-rows_idx = sorted(old + [new], key=lambda l: l.split("|")[1].strip())
-open(rd, "w", encoding="utf-8").write("\n".join(head + rows_idx) + "\n\n字幕文件(`.srt`)在 `subtitles/` 下。\n")
+core.update_archive_index(drop=[name, old_name], add=new)
 stage("archive", 1.0, name)
-core.update_meta(SID, status="done", error="", title=title, archive=os.path.join(core.ARCHIVE, name + ".md"), final_video=final_video,
+core.update_meta(SID, status="done", error="", charged_run=None, title=title, archive=os.path.join(core.ARCHIVE, name + ".md"), final_video=final_video,
                  orig_lang=ORIG, base_lang=BASE, follow_lang=FOLLOW or ORIG, langs=sorted({ORIG} | ({FOLLOW} if FOLLOW and FOLLOW in mins else set())),
                  finished=datetime.datetime.now().isoformat(timespec="seconds"), process_seconds=round(time.time() - T0))
 if final_video: drop_raw()       # safe now: every stage has finished

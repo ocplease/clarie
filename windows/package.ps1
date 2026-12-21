@@ -60,8 +60,10 @@ Get-ChildItem "$A\python" -Recurse -Directory -Filter __pycache__ | Remove-Item 
 $Py = "$A\python\python.exe"
 $PyVer = (& $Py -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
 
-Step 'packages (windows\requirements.txt)'
-Exec { & $uv pip install --python $Py --break-system-packages --link-mode copy --quiet -r windows\requirements.txt }
+# windows\requirements.lock pins every package (made from requirements.txt + helpers\requirements.txt; see its first line), so
+# each build bundles the same versions
+Step 'packages (windows\requirements.lock)'
+Exec { & $uv pip install --python $Py --break-system-packages --link-mode copy --quiet -r windows\requirements.lock }
 Exec { & $uv pip check --python $Py }
 foreach ($x in 'Scripts', 'Lib\site-packages\bin') {       # console launchers point at this build machine's paths
     $p = Join-Path "$A\python" $x
@@ -74,7 +76,7 @@ Step 'backend, dashboard, helpers'
 Copy-Item -Recurse backend "$A\app\backend"
 Copy-Item -Recurse web "$A\app\web"
 New-Item -ItemType Directory "$A\app\config" | Out-Null
-Copy-Item config\cloud.json, config\glossary.example.txt "$A\app\config\"
+Copy-Item config\cloud.json, config\glossary.example.txt, config\update-keys.txt "$A\app\config\"
 Copy-Item -Recurse windows\helpers "$A\app\bin"
 Get-ChildItem "$A\app" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
 Get-ChildItem "$A\app" -Recurse -File -Include *.pyc | Remove-Item -Force
@@ -91,7 +93,7 @@ Step "version (build $Build)"
 # what can only change with a full update. Line endings are normalized so every checkout hashes the same.
 $shellFiles = @(Get-ChildItem windows\shell -File | Where-Object { $_.Extension -in '.cs', '.csproj', '.manifest', '.config', '.ico' }) +
               @(Get-ChildItem windows\helpers -File -Recurse | Where-Object { $_.Extension -in '.py', '.txt' -and $_.FullName -notmatch '__pycache__' }) +
-              @(Get-Item windows\requirements.txt)
+              @(Get-Item windows\requirements.txt, windows\requirements.lock)
 # Not installer.iss or this script: they decide how the files get there, not what runs, and a fix to either shouldn't turn
 # the next release into a 150 MB update for everyone. If a change here alters what is bundled outside app\ (another native
 # file, another Python), raise $ShellEpoch so installed copies take the full update.
@@ -120,7 +122,7 @@ Write-Host "  shell $ShellHash"
 Step 'smoke test of the bundled Python'
 $smoke = @'
 import sys, os, importlib, importlib.metadata as md, re
-import anthropic, av, imageio_ffmpeg, numpy, truststore, faster_whisper, ctranslate2, tkinter
+import av, imageio_ffmpeg, numpy, truststore, faster_whisper, ctranslate2, tkinter
 assert os.path.dirname(sys.executable).lower() == sys.prefix.lower() and sys.prefix.lower().endswith("python"), sys.prefix
 assert "site-packages" in faster_whisper.__file__
 tkinter.Tcl().eval("info patchlevel")          # Tcl's library is found (the overlay helper needs tcl\)

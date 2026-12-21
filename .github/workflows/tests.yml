@@ -1,0 +1,82 @@
+# Tests and checks for every push and pull request: the Python tests (tests/test_*.py, each also runs on its own with
+# python3) on Linux and macOS, pyflakes (ruff.toml), the dashboard's JavaScript syntax, and a build of the macOS app shell and
+# native helpers (unsigned). The Windows package and its smoke tests are windows.yml.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Python 3.12 with the packages the tests import
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python truststore numpy av imageio-ffmpeg ruff==0.17.8
+      - name: Lint (pyflakes)
+        run: .venv/bin/ruff check backend tests windows/helpers
+      - name: Tests
+        run: |
+          set -o pipefail
+          fail=0
+          for t in tests/test_*.py; do
+            echo "::group::$t"
+            if ! MP_DATA="$(mktemp -d)" HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 .venv/bin/python "$t"; then
+              echo "::error file=$t::$t failed"; fail=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $fail
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: JavaScript syntax (inline scripts of web/*.html, web/*.js)
+        run: |
+          python3 - <<'PY'
+          import glob, re
+          for f in glob.glob("web/*.html"):
+              s = open(f, encoding="utf-8").read()
+              code = "\n;\n".join(re.findall(r"<script(?: [^>]*)?>(.*?)</script>", s, re.S))
+              open(f"/tmp/{f.replace('/', '_')}.js", "w", encoding="utf-8").write(code)
+          PY
+          for f in /tmp/web_*.js web/*.js; do node --check "$f" && echo "ok $f"; done
+
+  macos-native:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the app shell and the native helpers (as build.sh does, unsigned)
+        run: |
+          set -e
+          mkdir -p bin
+          swiftc -O -o bin/capture src/capture.swift
+          swiftc -O -o bin/overlay src/overlay.swift
+          PL=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker src/helpers-Info.plist)
+          for h in asr perms detect; do swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14" -o bin/$h src/$h.swift "${PL[@]}"; done
+          swiftc -O -o /tmp/Clarie app/main.swift
+          ls -la bin /tmp/Clarie

@@ -1,5 +1,6 @@
 # Keep the GitHub Actions the workflows use up to date. Monthly and at most two pull requests open, so it never piles up.
-# Python and .NET dependencies are pinned by hand (windows/package.ps1, build.sh) and stay manual.
+# Python packages are pinned in requirements-mac.lock and windows/requirements.lock (regenerated with uv: the command is in
+# each file's header) and the .NET ones in windows/shell/Clarie.csproj; those stay manual.
 version: 2
 updates:
   - package-ecosystem: github-actions

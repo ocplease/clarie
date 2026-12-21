@@ -22,6 +22,7 @@
 ## 结构
 - `backend/live.py` 实时:ScreenCaptureKit 抓窗口音视频 → 本地 Whisper(Apple GPU/MLX;Windows 上是 SenseVoice,见「Windows 版」)→ 模型翻译 → 字幕条。
 - `backend/post.py` 后处理(上面 7 步,开始前按时长扣额度);`backend/server.py` 本地 API + SSE;`backend/detect.py` + `src/detect.swift` 自动检测会议;`backend/mcp_server.py` / `backend/agents.py` 给 AI 智能体的 MCP 服务器和连接设置;`web/index.html` Dashboard(首页 / 会议 / 升级与额度);`web/callback.html` 浏览器登录/支付回调;`app/main.swift` Mac 外壳。
+- 本地接口只认本次启动的 token:外壳每次启动生成一个(`MP_TOKEN`),第一次打开页面时放在地址里(`/?t=…`),后端换成 HttpOnly cookie;其他程序用 `X-Clarie-Token` 头(MCP 服务器从 `MP_DATA/.api_token` 读,只有本用户可读)。请求的 Host 必须是 `127.0.0.1` / `localhost`。外壳先用 `/api/ping` 的 HMAC 确认端口上是自己启动的后端,再打开页面。开发时直接 `python backend/server.py` 会打印要在浏览器里打开的地址(带 token)。系统浏览器里的登录/支付回调(`/auth/callback`、`POST /api/auth/code`、`/api/notify` 的 `billing_changed`)不需要 token。
 - 环境变量:`MP_LIVE_MODEL`(默认 claude-haiku-5-5)、`MP_POST_MODEL`(默认 claude-sonnet-5-5)、`MP_DATA`、`MP_ARCHIVE`、`MP_PORT`。
 - 实时字幕可以走云端(见「云端实时字幕」)、这台电脑或关闭(`live.py --asr cloud|local|off`)。
 - `config/glossary.txt`:术语/人名表,提升识别准确度(Whisper 提示词和 macOS 识别的自定义词汇都会用到)。
@@ -72,7 +73,7 @@
 2. 每 4 张一组交给视觉模型(Clarie 云端;自带接口时为 `MP_LLM_VISION_MODEL`;用 Claude Key 时用 Claude),读出画面里的名字、被高亮的说话人、标为「(我)/(me)」的本机用户、会议软件;没有明显高亮就返回 null,不靠脸猜。
 3. 每句标上说话人(`cues.json` 逐句 `who`):本句内有截图就用截图;没有的句子,前后两句是同一人且间隔短时沿用。麦克风判断为「我」的句子仍以麦克风为准。同一个人的不同写法(大小写/空格)合并成出现最多的写法。
 - 结果保存在 `screen.json`(与会人、逐帧读数;同一录制文件重新处理时直接复用)。会议页「双语全文」在说话人变化处显示名字;「相关人员」下方显示「会议画面中的与会人」;纪要模型拿到带说话人的逐字稿和与会人名单(名字拼写以画面为准,“我来做”归说这句话的人);问 Clarie、MCP `get_transcript` 和待办同步也用这些说话人。
-- 设置 →「从会议画面识别说话人」(`settings.json` 的 `screen_speakers`,默认开启)。截图会发送给 AI 服务;共享屏幕的内容也可能在截图里。
+- 设置 →「从会议画面识别说话人」(`settings.json` 的 `screen_speakers`,默认开启,可在设置里关闭)。截图会发送给 AI 服务;共享屏幕的内容也可能在截图里。
 - 云端代理收到 `vision: true` 且带图片时使用视觉模型(每次最多 8 张图)。旧版代理会把图片发给文字模型,应用从返回的 `model` 发现后跳过这一步,不影响其他处理。
 
 ## 自动检测会议
@@ -135,7 +136,7 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 ## 模型
 - **Clarie 云端**(默认):登录后,翻译、纪要、问 Clarie 和读取会议画面都经云端代理(`config/cloud.json` 的 `supabase_url` + `/functions/v1/` + `llm_function`,默认 `mp-llm`)。代理持有模型服务的密钥并按方案选择模型,客户端不发送模型名。
 - **自带 OpenAI 兼容接口**(开发 / 自托管,不登录、不扣额度):设置 `MP_LLM_API_KEY` 即启用;`MP_LLM_BASE_URL`(API 根地址或完整的 `…/chat/completions`)、`MP_LLM_MODEL`(翻译、纪要、对话)、`MP_LLM_FAST_MODEL`(实时字幕,默认同 `MP_LLM_MODEL`)、`MP_LLM_VISION_MODEL`(会议画面,默认同 `MP_LLM_MODEL`)、`MP_LLM_EXTRA_BODY`(JSON,合并进每个请求,放供应商特有的参数)。`MP_LLM_CONCURRENCY` 限制同时进行的请求数(默认 3)。
-- **Claude**:`ANTHROPIC_API_KEY`,或 Bedrock 兼容网关(`ANTHROPIC_BEDROCK_BASE_URL` + `AWS_BEARER_TOKEN_BEDROCK`)。模型为 `MP_LIVE_MODEL` / `MP_POST_MODEL`。同时登录了云端时,设 `MP_PROVIDER=claude` 优先用 Claude。
+- **Claude**:`ANTHROPIC_API_KEY`,或 Bedrock 兼容网关(`ANTHROPIC_BEDROCK_BASE_URL` + `AWS_BEARER_TOKEN_BEDROCK`)。需要先 `uv pip install --python .venv/bin/python anthropic`(应用安装包不带这个包;没装时这些变量被忽略)。模型为 `MP_LIVE_MODEL` / `MP_POST_MODEL`。同时登录了云端时,设 `MP_PROVIDER=claude` 优先用 Claude。
 - 优先顺序:`MP_LLM_API_KEY` → 已登录的 Clarie 云端 → Claude(`core.llm_mode()` 返回 `openai` / `cloud` / `anthropic` / `gateway`)。
 - 从终端运行 `./Clarie.app/Contents/MacOS/Clarie`,应用会继承当前 shell 的环境变量。
 
@@ -172,6 +173,7 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 - `publish.sh` 的保护:`dist/` 的版本号必须等于当前提交的版本号(否则请重新运行 `./package.sh`);不发布比线上 `latest*.json` 更旧的版本(`FORCE=1` 允许回滚);每个文件上传失败时重试 4 次,仍失败就停止且不上传 `latest*.json`,再运行一次即可补完。
 - **公司网络**:后端(Python)自己读不到 `latest*.json` 时(代理用 PAC 脚本配置、代理要 Windows 域账号认证(HTTP 407)、Zscaler 只放行浏览器),界面改用内置浏览器(WebView2 / WKWebView,和浏览器一样走系统代理和认证)去读,交给后端(`/api/update` 的 `manifest`);下载被挡住时也由界面下载文件交给后端(`/api/update/file`)。后端只接受清单所在目录下的文件,并逐个核对 sha256。为此站点对 `/updates/*` 返回 `Access-Control-Allow-Origin: *`。
 - 录制或处理会议时不会安装更新。开发构建(仓库里的 Clarie.app)不检查更新。
+- **签名更新**(`backend/updsig.py`):热更新是在 Clarie 里运行的 Python 和网页,带着它的屏幕录制和麦克风权限,而补丁文件夹任何程序都能写。所以清单(`latest.json` / `latest-windows.json`)用 Ed25519 签名(`sig` 字段,覆盖每个文件的 sha256);`updater.py` 只接受签名有效的清单,解压补丁后把签名清单和补丁 zip 留在 `patch/.signed/`;外壳每次从补丁启动前,用**安装包里**(不是补丁里)的 `updsig.py --check-patch` 核对补丁文件夹和签名 zip 一模一样,否则删掉补丁、用安装包启动。公钥在安装包的 `config/update-keys.txt`(补丁里的同名文件不算)。这个文件里还没有公钥时签名不启用,一切照旧;列了公钥并发布一个完整更新之后,未签名的更新一律拒绝。启用方法见 `config/update-keys.txt` 的说明:`python3 backend/updsig.py genkey <私钥文件>` 生成私钥(别放进仓库),把打印的公钥写进去;发布时 `UPDATE_SIGNING_KEY=<私钥文件> ./publish.sh` 签名(列了公钥却没给私钥、或私钥不对时 `publish.sh` 直接停下);在云端发布 Windows 时把私钥内容放进仓库 secret `UPDATE_SIGNING_KEY`。完整更新(Mac)除了清单签名,还要求新 app 满足当前 app 自己的 designated requirement(用证书签名时:同一个 identifier、同一张证书;ad hoc 签名时只靠清单签名)。
 
 ## Windows 版
 `windows/` 下是 Windows 10/11 版本,后端(`backend/`)和界面(`web/`)与 Mac 共用,只替换原生部分:

@@ -8,7 +8,7 @@ agents may do (settings.json "agent_access": rw = read & write, ro = read only, 
 Meeting files it reads: meta.json, minutes.json (+ minutes.<lang>.json translations), todos.json, cues.json (+ cues.<lang>.json)."""
 import os, sys, json, re, base64, threading, urllib.request
 import datetime
-import core, agents, dates, memory, focus
+import core, store, agents, memory, focus
 import todos as TD
 
 OUT = sys.stdout                      # main() points sys.stdout at stderr: stdout carries protocol messages only
@@ -47,9 +47,7 @@ def opt(v): return None if unset(v) else v
 
 
 # ------------------------------------------------------------------ reading meetings
-def _j(sid, name, default=None):
-    try: return json.load(open(os.path.join(core.sdir(sid), name), encoding="utf-8"))
-    except Exception: return default
+def _j(sid, name, default=None): return store.read_json(sid, name, default)
 
 
 def meta(sid):
@@ -59,14 +57,7 @@ def meta(sid):
     return m
 
 
-def meetings():
-    out = []
-    for d in os.listdir(core.DATA):
-        if d.startswith(".") or not os.path.isdir(core.sdir(d)): continue
-        m = core.read_meta(d)
-        if m and m.get("id"): out.append(m)
-    out.sort(key=lambda m: m.get("started") or "", reverse=True)
-    return out
+def meetings(): return store.meetings()
 
 
 def base_lang(m): return m.get("base_lang") or "zh"
@@ -130,7 +121,7 @@ def todos_in(m, lang=None, keys=None):
 
 
 def cues_of(sid):
-    return _j(sid, "cues.json") or _j(sid, "live_cues.json") or []
+    return _j(sid, "cues.json") or _j(sid, "live_cues.json") or _j(sid, "live_cues.partial.json") or []
 
 
 def cue_translations(sid, cues):
@@ -431,6 +422,7 @@ def t_update_meeting(meeting_id, title=None, summary=None, decisions=None, risks
             if title: mn["title"] = title
             save(meeting_id, f, mn)
     if title: core.update_meta(meeting_id, title=title)
+    core.changed(meeting_id)
     parts = (["title"] if title else []) + [k.replace("_", " ") for k in lists]
     changed(dict(m, title=title or title_of(m)), "update_meeting", "meeting", ", ".join(parts), f"Edited the {', '.join(parts)} of {title or title_of(m)}")
     return dict(t_get_meeting(meeting_id), ok=True)
@@ -459,7 +451,11 @@ def notify_app(sid):
     """Ask a running Clarie to refresh (nothing happens if it is closed)."""
     def go():
         try:
-            req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/notify", method="POST", headers={"Content-Type": "application/json"},
+            try:
+                with open(os.path.join(core.DATA, ".api_token"), encoding="utf-8") as f: tok = f.read().strip()     # server.TOKEN_FILE
+            except OSError: return                                                                          # Clarie isn't running
+            req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/notify", method="POST",
+                                         headers={"Content-Type": "application/json", "X-Clarie-Token": tok},
                                          data=json.dumps({"ev": "agent_changed", "session": sid}).encode())
             urllib.request.urlopen(req, timeout=2).read()
         except Exception: pass

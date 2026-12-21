@@ -85,7 +85,7 @@ def test_no_date_on_either_side():
 
 
 def test_value_decides_the_list():
-    setup(); calls = scripted(goals=GOALS, triage=TRIAGE, edit=lambda r: {       # the model leaves out and merges what it may not
+    setup(); scripted(goals=GOALS, triage=TRIAGE, edit=lambda r: {       # the model leaves out and merges what it may not
         "list": [{"ref": r[x], "rank": "week", "title": "Write the launch release note", "why": "For the launch"} for x in r if x == "Draft the launch release note"]},
         merge=lambda r: {"merge": [{"into": r["Draft the launch release note"], "from": [r["Write the release note"], r["Send the launch checklist"]], "reason": "Same note"}]})
     ms = focus._meetings(); SE.run(ms, log=quiet)

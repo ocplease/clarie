@@ -113,14 +113,12 @@ def save(sid, text=None, title=None, lang=None):
         text = str(text)[:MAX]
         m = core.read_meta(sid) or {}
         f = doc_file(sid, lang if lang in core.MINUTES_LANGS else None, m.get("base_lang") or "zh")
-        tmp = f + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh: fh.write(text)
-        os.replace(tmp, f)
+        core.write_text(f, text)            # the editor's autosave and the share sync can both write it
         out.update(notes_saved=datetime.datetime.now().isoformat(timespec="seconds"))
     if title is not None:
         title = str(title).strip()[:200]
         out.update(title=title, title_set=bool(title))
-    if out: core.update_meta(sid, **out)
+    if out: core.update_meta(sid, **out); core.changed(sid)
     return core.read_meta(sid)
 
 

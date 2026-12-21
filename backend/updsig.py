@@ -1,0 +1,228 @@
+"""Signed updates: Ed25519 signatures on the update manifest, and the check that a hot patch on disk is exactly what was signed.
+
+Why: a hot patch is Python and HTML that runs inside Clarie with its screen-recording and microphone permissions. Its folder
+(~/Library/Application Support/Clarie/patch, %LOCALAPPDATA%\\Clarie\\patch) is writable by any program the user runs, and the
+manifest's sha256 values only prove a file matches a manifest from the same server. So:
+
+- package.sh / windows/package.ps1 sign the manifest (latest.json, latest-windows.json) with the release key: "sig" is the
+  signature of the manifest's canonical JSON without "sig". The manifest lists each file's sha256, so it covers the files.
+- updater.py takes a manifest only with a valid signature, and after unpacking a patch keeps the signed manifest and the zip
+  next to it (patch/.signed/).
+- Before running a hot patch, the app shell runs THIS FILE FROM THE BUNDLE (never the patch's copy) with --check-patch: the
+  manifest's signature, the zip's sha256, and every file in the patch folder against the zip. Anything else: the shell deletes
+  the patch and runs the bundle.
+
+The public keys come from config/update-keys.txt in the bundle (the signed .app / the install folder), not from the patch.
+While that file lists no key, signing is off and everything works as before; once a key is listed, unsigned updates are refused.
+
+Release key: python3 backend/updsig.py genkey <file> writes a new private key (keep it secret, out of the repository) and prints
+the public key for config/update-keys.txt. package.sh and package.ps1 sign with the key file named by UPDATE_SIGNING_KEY.
+
+Ed25519 here is the RFC 8032 reference algorithm in pure Python (the bundled Python has no crypto package). Verifying takes a few
+milliseconds; signing (release machines only) is not constant-time, which doesn't matter for an offline key."""
+import hashlib, json, os, sys, zipfile
+
+# ------------------------------------------------------------------ Ed25519 (RFC 8032, section 5.1 / 6)
+_p = 2 ** 255 - 19
+_L = 2 ** 252 + 27742317777372353535851937790883648493
+_d = -121665 * pow(121666, _p - 2, _p) % _p
+_I = pow(2, (_p - 1) // 4, _p)
+
+
+def _sha512(b): return hashlib.sha512(b).digest()
+
+
+def _add(P, Q):
+    A, B = (P[1] - P[0]) * (Q[1] - Q[0]) % _p, (P[1] + P[0]) * (Q[1] + Q[0]) % _p
+    C, D = 2 * P[3] * Q[3] * _d % _p, 2 * P[2] * Q[2] % _p
+    E, F, G, H = B - A, D - C, D + C, B + A
+    return (E * F % _p, G * H % _p, F * G % _p, E * H % _p)
+
+
+def _mul(s, P):
+    Q = (0, 1, 1, 0)
+    while s > 0:
+        if s & 1: Q = _add(Q, P)
+        P = _add(P, P); s >>= 1
+    return Q
+
+
+def _equal(P, Q):
+    return (P[0] * Q[2] - Q[0] * P[2]) % _p == 0 and (P[1] * Q[2] - Q[1] * P[2]) % _p == 0
+
+
+def _recover_x(y, sign):
+    if y >= _p: return None
+    x2 = (y * y - 1) * pow(_d * y * y + 1, _p - 2, _p)
+    if x2 == 0: return None if sign else 0
+    x = pow(x2, (_p + 3) // 8, _p)
+    if (x * x - x2) % _p != 0: x = x * _I % _p
+    if (x * x - x2) % _p != 0: return None
+    if (x & 1) != sign: x = _p - x
+    return x
+
+
+_gy = 4 * pow(5, _p - 2, _p) % _p
+_gx = _recover_x(_gy, 0)
+_G = (_gx, _gy, 1, _gx * _gy % _p)
+
+
+def _compress(P):
+    zi = pow(P[2], _p - 2, _p)
+    x, y = P[0] * zi % _p, P[1] * zi % _p
+    return int.to_bytes(y | ((x & 1) << 255), 32, "little")
+
+
+def _decompress(s):
+    if len(s) != 32: return None
+    y = int.from_bytes(s, "little"); sign = y >> 255; y &= (1 << 255) - 1
+    x = _recover_x(y, sign)
+    return None if x is None else (x, y, 1, x * y % _p)
+
+
+def _secret_expand(seed):
+    h = _sha512(seed)
+    a = int.from_bytes(h[:32], "little")
+    a &= (1 << 254) - 8; a |= 1 << 254
+    return a, h[32:]
+
+
+def public_key(seed):
+    a, _ = _secret_expand(seed)
+    return _compress(_mul(a, _G))
+
+
+def sign(seed, msg):
+    a, prefix = _secret_expand(seed)
+    A = _compress(_mul(a, _G))
+    r = int.from_bytes(_sha512(prefix + msg), "little") % _L
+    R = _compress(_mul(r, _G))
+    h = int.from_bytes(_sha512(R + A + msg), "little") % _L
+    return R + int.to_bytes((r + h * a) % _L, 32, "little")
+
+
+def verify(public, msg, sig):
+    if len(public) != 32 or len(sig) != 64: return False
+    A = _decompress(public); R = _decompress(sig[:32])
+    if A is None or R is None: return False
+    s = int.from_bytes(sig[32:], "little")
+    if s >= _L: return False
+    h = int.from_bytes(_sha512(sig[:32] + public + msg), "little") % _L
+    return _equal(_mul(s, _G), _add(R, _mul(h, A)))
+
+
+# ------------------------------------------------------------------ manifests
+def canonical(manifest):
+    """The bytes that are signed: the manifest without "sig", keys sorted, no spaces, UTF-8."""
+    m = {k: v for k, v in manifest.items() if k != "sig"}
+    return json.dumps(m, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def sign_manifest(manifest, seed):
+    return dict(manifest, sig=sign(seed, canonical(manifest)).hex())
+
+
+def keys_file(bundle_dir):
+    return os.path.join(bundle_dir, "config", "update-keys.txt")
+
+
+def load_keys(bundle_dir):
+    """Public keys (hex) listed in the bundle's config/update-keys.txt; [] = signing not set up."""
+    try: lines = open(keys_file(bundle_dir), encoding="utf-8").read().splitlines()
+    except OSError: return []
+    out = []
+    for l in lines:
+        l = l.split("#", 1)[0].strip()
+        if l:
+            try:
+                k = bytes.fromhex(l)
+                if len(k) == 32: out.append(k)
+            except ValueError: pass
+    return out
+
+
+def manifest_ok(manifest, keys):
+    """True when signing is off (no keys) or the manifest carries a valid signature by one of the keys."""
+    if not keys: return True
+    if not isinstance(manifest, dict): return False
+    try: sig = bytes.fromhex(str(manifest.get("sig") or ""))
+    except ValueError: return False
+    msg = canonical(manifest)
+    return any(verify(k, msg, sig) for k in keys)
+
+
+# ------------------------------------------------------------------ the hot patch on disk
+SIGNED = ".signed"          # patch/.signed/manifest.json + patch/.signed/patch.zip, kept by updater.py
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
+    return h.hexdigest()
+
+
+def check_patch(patch_dir, keys):
+    """"" when the patch folder holds exactly the files of a signed patch zip (or signing is off), else why not."""
+    if not keys: return ""
+    sd = os.path.join(patch_dir, SIGNED)
+    try: m = json.load(open(os.path.join(sd, "manifest.json"), encoding="utf-8"))
+    except (OSError, ValueError): return "no signed manifest"
+    if not manifest_ok(m, keys): return "bad signature"
+    zpath = os.path.join(sd, "patch.zip")
+    want = ((m.get("patch") or {}).get("sha256") or "").lower()
+    if not os.path.isfile(zpath) or _sha256_file(zpath) != want: return "patch zip doesn't match the manifest"
+    try:
+        v = json.load(open(os.path.join(patch_dir, "version.json"), encoding="utf-8"))
+        if int(v.get("build") or 0) != int(m.get("build") or -1): return "version.json doesn't match the manifest"
+    except (OSError, ValueError, TypeError): return "no version.json"
+    expected = {}
+    with zipfile.ZipFile(zpath) as z:
+        for info in z.infolist():
+            if info.is_dir(): continue
+            expected[info.filename] = hashlib.sha256(z.read(info)).hexdigest()
+    found = {}
+    for root, dirs, files in os.walk(patch_dir):
+        rel_root = os.path.relpath(root, patch_dir)
+        if rel_root == SIGNED or rel_root.startswith(SIGNED + os.sep): dirs[:] = []; continue
+        dirs[:] = [d for d in dirs if d != "__pycache__" and not (rel_root == "." and d == SIGNED)]
+        for f in files:
+            if f.endswith(".pyc"): continue
+            p = os.path.join(root, f)
+            if os.path.islink(p): return f"link in the patch: {p}"
+            rel = os.path.relpath(p, patch_dir).replace(os.sep, "/")
+            found[rel] = _sha256_file(p)
+    if found != expected:
+        extra = sorted(set(found) - set(expected)); missing = sorted(set(expected) - set(found))
+        changed = sorted(k for k in set(found) & set(expected) if found[k] != expected[k])
+        return f"patch folder differs from the signed zip (extra {extra[:3]}, missing {missing[:3]}, changed {changed[:3]})"
+    return ""
+
+
+def main(argv):
+    if len(argv) >= 3 and argv[0] == "--check-patch":
+        # app shells: updsig.py --check-patch <patch dir> <bundle dir>; exit 0 = run the patch, 1 = don't
+        why = check_patch(argv[1], load_keys(argv[2]))
+        if why: print("hot patch refused:", why, file=sys.stderr)
+        return 1 if why else 0
+    if len(argv) == 2 and argv[0] == "genkey":
+        if os.path.exists(argv[1]): print("refusing to overwrite", argv[1], file=sys.stderr); return 2
+        seed = os.urandom(32)
+        fd = os.open(argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f: f.write(seed.hex() + "\n")
+        print(public_key(seed).hex()); return 0
+    if len(argv) == 2 and argv[0] == "pubkey":
+        print(public_key(bytes.fromhex(open(argv[1]).read().strip())).hex()); return 0
+    if len(argv) == 3 and argv[0] == "sign-manifest":
+        # release scripts: updsig.py sign-manifest <manifest.json> <key file>  (signs the file in place)
+        seed = bytes.fromhex(open(argv[2]).read().strip())
+        m = json.load(open(argv[1], encoding="utf-8"))
+        with open(argv[1], "w", encoding="utf-8") as f: json.dump(sign_manifest(m, seed), f, indent=2, ensure_ascii=False)
+        return 0
+    print(__doc__.split("\n\n")[0] + "\nusage: updsig.py --check-patch <patch> <bundle> | genkey <file> | pubkey <file> | "
+          "sign-manifest <manifest> <key file>", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -168,6 +168,41 @@ def test_snapshot():
     assert s["docs"]["en"].startswith("## Summary") and s["minutes"]["en"]["summary"] == ["Ship 2.0"]
 
 
+def test_ids_from_the_web_must_be_ids():
+    """Other people's clients pick the ids of the to-dos they add, and ids end up in the dashboard's markup: one that isn't a
+    plain token is never written here."""
+    setup(); C.__init__()
+    share.publish(SID); share.sync(SID)
+    evil = "x');alert(document.domain);('"
+    C.web_todo(evil, task="Click me", done=False)
+    C.web_todo("tweb002", task="Fine", done=False)
+    share.sync(SID)
+    ids = [t["id"] for t in TD.load(SID)]
+    assert evil not in ids and "tweb002" in ids, ids
+    try: TD.upsert(SID, evil, {"task": "x"}); raise AssertionError("upsert took an invalid id")
+    except ValueError: pass
+    # a to-do that already has such an id (written before this check) gets a fresh one when read
+    items = json.load(open(os.path.join(core.sdir(SID), "todos.json")))
+    items[0]["id"] = evil; core.write_json(os.path.join(core.sdir(SID), "todos.json"), items)
+    assert all(TD.valid_id(t["id"]) for t in TD.load(SID))
+
+
+def test_every_local_edit_is_announced():
+    """The dashboard, Ask Clarie, to-do sync and agents all change to-dos and notes; each change reaches core.changed, which the
+    server hooks to share.kick so a shared meeting goes up soon (it used to wait for the next change made in the dashboard)."""
+    import mcp_server, todo_sync
+    setup(); seen = []
+    core.on_change.append(seen.append)
+    try:
+        TD.add(SID, "Write the FAQ"); TD.update(SID, "t0000a1", done=True); TD.delete(SID, "t0000a2")
+        notes.save(SID, "New notes", lang="en")
+        mcp_server.t_update_meeting(SID, summary=["Shipped"])
+        TD.update(SID, "t0000a3", done=True, resolution="done", closed_by="ai", closed_in=SID)
+        todo_sync.undo(SID, {"sid": SID, "id": "t0000a3", "action": "done", "before": {"done": False}})
+    finally: core.on_change.remove(seen.append)
+    assert seen == [SID] * 7, seen
+
+
 if __name__ == "__main__":
-    test_snapshot(); test_share_and_sync_both_ways()
+    test_snapshot(); test_share_and_sync_both_ways(); test_ids_from_the_web_must_be_ids(); test_every_local_edit_is_announced()
     print("share tests passed")

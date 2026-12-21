@@ -1,5 +1,5 @@
 """Shared helpers for Clarie: paths, LLM access (Clarie cloud by default; your own OpenAI-compatible endpoint or Claude key optional), cloud credits, subtitle writers, events."""
-import os, io, re, json, sys, time, threading, contextlib, subprocess
+import os, io, re, json, sys, time, threading, contextlib, subprocess, hashlib
 import truststore
 truststore.inject_into_ssl()
 IS_WIN = sys.platform == "win32"
@@ -516,7 +516,7 @@ class CreditError(RuntimeError):
     pass
 
 
-LOGIN_EXPIRED = "登录已过期,请在左下角重新登录"
+LOGIN_EXPIRED = "E_LOGIN_EXPIRED"          # a code word, like the ones below: the dashboard words it (errT)
 # What users see when the model can't be reached. Never pass on the raw error: it names the provider, model, hosts and
 # keys behind Clarie's cloud. The real error goes to the log. It is a code word: the dashboard shows it in the user's
 # language (errT in web/index.html), like the other NET_* codes post.py fails with.
@@ -557,9 +557,12 @@ def settings():
 
 
 def save_settings(**kw):
-    s = settings(); s.update(kw)
-    json.dump(s, open(SETTINGS_FILE, "w", encoding="utf-8"), indent=1)
-    return s
+    """Change some settings. The server, live.py, post.py and every agent's MCP server write this file: the change is made
+    under data_lock and the file replaced atomically, so no writer drops another's change or leaves half a file."""
+    with data_lock():
+        s = settings(); s.update(kw)
+        write_json(SETTINGS_FILE, s)
+        return s
 
 
 def _http_json(url, body, headers, timeout=180):
@@ -657,17 +660,8 @@ def _http_get(url, headers, timeout=20):
         log("GET failed", url, e); return None
 
 
-def cloud_plan():
-    """The signed-in user's plan (free / pro / max), or None when not signed in / unreachable."""
-    if not (auth() or {}).get("access_token"): return None
-    r = _http_get(CLOUD["supabase_url"] + "/rest/v1/mp_profiles?select=plan", _cloud_headers())
-    return r[0].get("plan") if isinstance(r, list) and r else None
 
 
-def video_allowed():
-    """The bilingual subtitled video is on every plan, Free included: it is burned locally with ffmpeg and costs no credits.
-    Kept as the single switch in case a plan ever needs to be limited again."""
-    return True
 
 
 def meeting_cost(minutes):
@@ -682,12 +676,41 @@ def charge_meeting(sid, minutes):
     return with_login(lambda: _charge("mp_consume_credits", {"p_session": sid, "p_minutes": round(minutes, 2)}))
 
 
+def transcript_key(rows, minutes):
+    """What a processing run is charged for: this transcript of this length."""
+    h = hashlib.sha256(json.dumps([[round(r.get("t0", 0), 1), r.get("orig", "")] for r in rows], ensure_ascii=False).encode("utf-8"))
+    return h.hexdigest()[:24] + ":%.1f" % (minutes or 0)
+
+
+def charge_meeting_once(sid, minutes, key):
+    """charge_meeting, unless an earlier run already paid for the same transcript (key) and then failed before it finished
+    (the network went away during the minutes, say): pressing Reprocess then doesn't charge again. A run that finishes clears
+    the mark (meta "charged_run"), so reprocessing a finished meeting is charged as before. Returns charge_meeting's result,
+    or None when nothing was charged."""
+    m = read_meta(sid) or {}
+    if (m.get("charged_run") or {}).get("key") == key:
+        log("credits: already charged for this transcript by a run that didn't finish, not again"); return None
+    ch = charge_meeting(sid, minutes)
+    if ch: update_meta(sid, charged_run={"key": key}, credits_charged=(read_meta(sid) or {}).get("credits_charged", 0) + (ch.get("charged") or 0))
+    return ch
+
+
 # ------------------------------------------------------------------ LLM
 _client = None
 _lock = threading.Lock()
 
 
+_has_anthropic = None
+
+
 def _claude_mode():
+    """A Claude key or Bedrock-compatible gateway (developer setup). The app doesn't bundle the anthropic package: without it a
+    key left in the environment (or in the Keychain from an old version) is ignored and Clarie uses its other engines."""
+    global _has_anthropic
+    if _has_anthropic is None:
+        import importlib.util
+        _has_anthropic = importlib.util.find_spec("anthropic") is not None
+    if not _has_anthropic: return None
     if os.environ.get("AWS_BEARER_TOKEN_BEDROCK") and os.environ.get("ANTHROPIC_BEDROCK_BASE_URL"): return "gateway"
     if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"): return "anthropic"
     return None
@@ -734,7 +757,8 @@ def client():
     global _client
     with _lock:
         if _client is None:
-            import anthropic
+            try: import anthropic       # only for the developer setup (a Claude key / gateway); not bundled with the app
+            except ImportError: raise RuntimeError("A Claude key or gateway is set, but the anthropic package isn't installed (pip install anthropic)")
             m = _claude_mode()
             if m == "gateway":
                 _client = anthropic.AnthropicBedrock(api_key=os.environ["AWS_BEARER_TOKEN_BEDROCK"], base_url=os.environ["ANTHROPIC_BEDROCK_BASE_URL"],
@@ -869,25 +893,58 @@ def _oai_round(system, messages, tools=None, max_tokens=2500, on_delta=None):
     return {"content": "".join(content).strip(), "tool_calls": out}
 
 
-def llm(system, user, model=None, max_tokens=4000, effort="low", retries=3, on_delta=None, builtin=False):
-    """user is one message, or a conversation (list of {"role", "content"} ending with the user's turn).
-    on_delta(piece) streams the reply; on_delta(None) is sent before each attempt, so a retry starts over.
-    When the user's own agent does Clarie's AI work (work_engine), the request goes to it (localagent.complete), except live
-    subtitles (LIVE_MODEL) and builtin=True (Ask Clarie with Clarie picked as the answering agent).
-    A rate-limit refusal doesn't use up a retry: the call waits (longer each time, with jitter so parallel batches don't all
-    come back together) and tries again; live subtitles only wait briefly, a late line is no use to them."""
-    import random
+def engine_for(model=None, builtin=False):
+    """Who answers one request: ("agent", id) when the user's own agent does Clarie's AI work (work_engine), else Clarie's model
+    as llm_mode() names it: ("cloud" | "openai" | "anthropic" | "gateway", None). Live subtitles (LIVE_MODEL) and builtin=True
+    (Ask Clarie with Clarie picked as the answering agent) always use Clarie's model: an agent takes seconds to start."""
     if not builtin and model != LIVE_MODEL:
         eng = work_engine()
-        if eng and eng != "clarie": return _agent_llm(eng, system, user, retries, on_delta)
-    err = None; i = 0; waits = 0; patience = 2 if model == LIVE_MODEL else 8
+        if eng and eng != "clarie": return "agent", eng
+    return llm_mode(), None
+
+
+def _retrying(attempt, retries, label, on_delta=None, patience=8):
+    """Run attempt() until it answers. A rate-limit refusal doesn't use up a retry: the call waits (longer each time, with
+    jitter so parallel batches don't all come back together) and tries again, at most `patience` times. Running out of credits,
+    an expired sign-in or an agent that isn't signed in is final. on_delta(None) before each attempt: a retry starts over."""
+    import random, localagent
+    err = None; i = 0; waits = 0
     while i < retries:
         try:
             if on_delta: on_delta(None)
-            if llm_mode() == "cloud": return with_login(lambda: _oai_call(system, user, model or POST_MODEL, max_tokens, on_delta))
-            if llm_mode() == "openai": return _oai_call(system, user, model or POST_MODEL, max_tokens, on_delta)
-            kw = {"output_config": {"effort": effort}} if effort else {}
-            args = dict(model=model_id(model or POST_MODEL), max_tokens=max_tokens, system=system, messages=_turns(user), **kw)
+            return attempt()
+        except (CreditError, AuthExpired, VisionUnavailable, localagent.AgentLogin):
+            raise
+        except RateLimited as e:
+            err = e; waits += 1
+            if waits > patience: break
+            d = min(30.0, 2.0 ** waits) * (0.5 + random.random())
+            log("%s rate-limited, waiting %.0fs (%d/%d)" % (label, d, waits, patience)); time.sleep(d)
+        except Exception as e:      # noqa
+            err = e; i += 1; log(label, "retry:", type(e).__name__, str(e)[:160])
+            if i < retries: time.sleep(1.5 * i)
+    raise RuntimeError("%s failed: %s" % (label, err))
+
+
+def llm(system, user, model=None, max_tokens=4000, effort="low", retries=3, on_delta=None, builtin=False):
+    """user is one message, or a conversation (list of {"role", "content"} ending with the user's turn).
+    on_delta(piece) streams the reply; on_delta(None) is sent before each attempt, so a retry starts over.
+    The engine comes from engine_for(): the user's own agent (localagent.complete, a few at a time like any model, at most two
+    tries), Clarie's cloud proxy or an OpenAI-compatible endpoint (_oai_call), or a Claude key / gateway (developer setup).
+    Live subtitles only wait briefly on a rate limit: a late line is no use to them."""
+    kind, eng = engine_for(model, builtin)
+    if kind == "agent":
+        import localagent
+        def ask():
+            with LLM_SLOTS: return localagent.complete(eng, system, user, on_delta)
+        return _retrying(ask, max(1, min(retries, 2)), "LLM call", on_delta)
+    m = model or POST_MODEL
+    if kind == "cloud": ask = lambda: with_login(lambda: _oai_call(system, user, m, max_tokens, on_delta))
+    elif kind == "openai": ask = lambda: _oai_call(system, user, m, max_tokens, on_delta)
+    else:
+        def ask():
+            args = dict(model=model_id(m), max_tokens=max_tokens, system=system, messages=_turns(user),
+                        **({"output_config": {"effort": effort}} if effort else {}))
             if on_delta:
                 with client().messages.stream(**args) as st:
                     for piece in st.text_stream: on_delta(piece)
@@ -895,44 +952,7 @@ def llm(system, user, model=None, max_tokens=4000, effort="low", retries=3, on_d
             else:
                 r = client().messages.create(**args)
             return "".join(b.text for b in r.content if b.type == "text").strip()
-        except (CreditError, AuthExpired):
-            raise
-        except RateLimited as e:
-            err = e; waits += 1
-            if waits > patience: break
-            d = min(30.0, 2.0 ** waits) * (0.5 + random.random())
-            log("llm rate-limited, waiting %.0fs (%d/%d)" % (d, waits, patience)); time.sleep(d)
-        except Exception as e:      # noqa
-            err = e; i += 1; log("llm retry:", type(e).__name__, str(e)[:160])
-            if i < retries: time.sleep(1.5 * i)
-    raise RuntimeError("LLM call failed: %s" % err)
-
-
-def _agent_llm(eng, system, user, retries, on_delta):
-    """llm() on the user's own agent: a few at a time like any model (LLM_SLOTS), retried on errors; not signed in is final."""
-    import localagent
-    err = None
-    for i in range(max(1, min(retries, 2))):
-        try:
-            if on_delta: on_delta(None)
-            with LLM_SLOTS: return localagent.complete(eng, system, user, on_delta)
-        except localagent.AgentLogin: raise
-        except Exception as e:      # noqa
-            err = e; log("agent retry:", eng, type(e).__name__, str(e)[:160]); time.sleep(2)
-    raise RuntimeError("LLM call failed: %s" % err)
-
-
-def _agent_vision(eng, system, images, text, retries):
-    """vision() on the user's own agent, when it does Clarie's AI work: the screenshots go to it, not to Clarie's model."""
-    import localagent
-    err = None
-    for i in range(max(1, retries)):
-        try:
-            with LLM_SLOTS: return localagent.vision(eng, system, images, text)
-        except localagent.AgentLogin: raise
-        except Exception as e:      # noqa
-            err = e; log("agent vision retry:", eng, type(e).__name__, str(e)[:160]); time.sleep(2)
-    raise RuntimeError("vision call failed: %s" % err)
+    return _retrying(ask, retries, "LLM call", on_delta, patience=2 if model == LIVE_MODEL else 8)
 
 
 def _vision_oai(system, images, text, max_tokens):
@@ -961,15 +981,18 @@ class VisionUnavailable(Exception):
 def vision(system, images, text, max_tokens=3000, retries=2):
     """Ask about screenshots: images = [(label, jpeg bytes)], each shown after its label, then `text`. A vision model at your own
     endpoint or behind the Clarie cloud proxy, or Claude for a Claude key / gateway; the user's own agent when it does Clarie's AI
-    work (work_engine, localagent.vision)."""
+    work (engine_for, localagent.vision)."""
     import base64
-    eng = work_engine()
-    if eng and eng != "clarie": return _agent_vision(eng, system, images, text, retries)
-    err = None
-    for i in range(retries):
-        try:
-            if llm_mode() == "cloud": return with_login(lambda: _vision_oai(system, images, text, max_tokens))
-            if llm_mode() == "openai": return _vision_oai(system, images, text, max_tokens)
+    kind, eng = engine_for()
+    if kind == "agent":
+        import localagent
+        def ask():
+            with LLM_SLOTS: return localagent.vision(eng, system, images, text)
+        return _retrying(ask, max(1, retries), "vision call")
+    if kind == "cloud": ask = lambda: with_login(lambda: _vision_oai(system, images, text, max_tokens))
+    elif kind == "openai": ask = lambda: _vision_oai(system, images, text, max_tokens)
+    else:
+        def ask():
             content = []
             for label, jpg in images:
                 content += [{"type": "text", "text": label},
@@ -977,11 +1000,7 @@ def vision(system, images, text, max_tokens=3000, retries=2):
             content.append({"type": "text", "text": text})
             r = client().messages.create(model=model_id(POST_MODEL), max_tokens=max_tokens, system=system, messages=[{"role": "user", "content": content}])
             return "".join(b.text for b in r.content if b.type == "text").strip()
-        except (CreditError, AuthExpired, VisionUnavailable):
-            raise
-        except Exception as e:      # noqa
-            err = e; log("vision retry:", type(e).__name__, str(e)[:160]); time.sleep(1.5 * (i + 1))
-    raise RuntimeError("vision call failed: %s" % err)
+    return _retrying(ask, retries, "vision call")
 
 
 def parse_json(text):
@@ -1112,10 +1131,6 @@ def parse_items(out, bare=None):
     return got
 
 
-def parse_t(out):
-    """The text of a single <t>...</t> reply (closing tag optional), or None when there is no <t> at all."""
-    m = re.search(r"<t>(.*?)(?:</t>|$)", out or "", re.S)
-    return clean_sub(m.group(1)) if m else None
 
 
 # ------------------------------------------------------------------ subtitle files
@@ -1189,20 +1204,17 @@ def read_meta(sid):
     except Exception: return None
 
 
-_mlock = threading.Lock()
-
-
 def update_meta(sid, **kw):
-    with _mlock:
+    """Change some of a meeting's meta.json. The server (and its share sync), live.py and post.py all write it while a meeting
+    is recorded or processed: under data_lock, replaced atomically (each writer its own temp file)."""
+    with data_lock():
         m = read_meta(sid) or {"id": sid}
         for k, v in kw.items():
             if k == "stages":
                 if not v: m["stages"] = {}                 # empty dict = reset all stages
                 else: m.setdefault("stages", {}).update(v)
             else: m[k] = v
-        tmp = os.path.join(sdir(sid), "meta.json.tmp")
-        json.dump(m, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-        os.replace(tmp, os.path.join(sdir(sid), "meta.json"))
+        write_json(os.path.join(sdir(sid), "meta.json"), m)
         return m
 
 
@@ -1211,24 +1223,75 @@ def update_meta(sid, **kw):
 # to-dos and minutes: every read-modify-write holds this lock, and files are replaced atomically.
 _LOCK_FILE = os.path.join(DATA, ".write.lock")
 _tlock = threading.Lock()
+_held = threading.local()
 
 
 @contextlib.contextmanager
 def data_lock():
-    """Exclusive lock across threads and processes. Not re-entrant: don't nest."""
+    """Exclusive lock across threads and processes. Re-entrant within a thread: a write that already holds it (a to-do
+    edit that also updates meta.json, say) just goes on."""
+    if getattr(_held, "depth", 0):
+        _held.depth += 1
+        try: yield
+        finally: _held.depth -= 1
+        return
     with _tlock:
         fd = os.open(_LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
         try:
             _lock_fd(fd)
-            yield
+            _held.depth = 1
+            try: yield
+            finally: _held.depth = 0
         finally:
             _unlock_fd(fd); os.close(fd)
 
 
-def write_json(path, obj):
+# Someone changed a meeting's to-dos or notes here (the dashboard, Ask Clarie, an agent through MCP, to-do sync). The server
+# registers share.kick, so a shared meeting's cloud copy hears about it soon. In post.py (a child of the server) nothing is
+# registered: the change is reported to the server as an event instead. Other processes (an agent's MCP server) tell the
+# server through /api/notify.
+on_change = []
+
+
+def changed(sid):
+    if on_change:
+        for f in on_change:
+            try: f(sid)
+            except Exception as e: log("change hook failed:", e)
+    elif SESSION: emit(ev="data_changed", changed=sid)
+
+
+def write_json(path, obj, indent=1):
+    """Replace a JSON file atomically: readers see the old file or the new one, never half of one."""
     tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f: json.dump(obj, f, ensure_ascii=False, indent=1)
+    with open(tmp, "w", encoding="utf-8") as f: json.dump(obj, f, ensure_ascii=False, indent=indent)
     os.replace(tmp, path)
+
+
+def write_text(path, text):
+    """Replace a text file atomically (archive Markdown, subtitles)."""
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f: f.write(text)
+    os.replace(tmp, path)
+
+
+ARCHIVE_INDEX_HEAD = ["# 会议记录索引(MeetingMinutes)", "",
+                      "> 转写为本地 Whisper 识别 + 大模型精调/翻译,说话人为自动识别(可能有误),人名/缩写可能有误;纪要为自动生成,请以会议原始记录为准。", "",
+                      "| 日期 | 主题 | 时长 | 文件 | 带字幕视频 |", "|---|---|---|---|---|"]
+
+
+def update_archive_index(drop=(), add=None):
+    """The archive's README.md index: one table row per meeting, sorted by date. drop: archive names (without .md) whose rows
+    go; add: a new row. post.py (a finished meeting) and the server (a deleted one) both change it, under data_lock."""
+    rd = os.path.join(ARCHIVE, "README.md")
+    with data_lock():
+        rows = [l for l in open(rd, encoding="utf-8").read().splitlines() if re.match(r"\| 20\d\d-", l)] if os.path.exists(rd) else []
+        rows = [l for l in rows if not any(n and f"({n}.md)" in l for n in drop)]
+        if add: rows.append(add)
+        if not rows and not os.path.exists(rd): return
+        rows.sort(key=lambda l: l.split("|")[1].strip())
+        os.makedirs(ARCHIVE, exist_ok=True)
+        write_text(rd, "\n".join(ARCHIVE_INDEX_HEAD + rows) + "\n\n字幕文件(`.srt`)在 `subtitles/` 下。\n")
 
 
 # ------------------------------------------------------------------ multilingual minutes
