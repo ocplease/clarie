@@ -110,12 +110,31 @@ def vision(eid, system, images, text):
     raise ValueError("unknown agent " + str(eid))
 
 
-def _claude(system, user, on_delta, stream_json=False):
-    """stream_json: user is one stream-json message line (--input-format stream-json), which can carry images."""
+# ------------------------------------------------------------------ one runner and one parser per CLI
+# Used both for Clarie's AI work (complete / vision above: a plain model, no tools) and by Ask Clarie (chat.py: with Clarie's
+# MCP tools, passed in `extra`), so the two never drift apart in how they read the CLI's output or report a missing sign-in.
+
+# Words in an agent's error that mean it refused Clarie's MCP server on its command line (an older version that lacks the flag
+# or the setting, or an organization's settings that forbid it).
+MCP_REFUSED = ("mcp", "unknown option", "unexpected argument", "unrecognized", "configuration")
+
+
+def refused_mcp(text):
+    t = (text or "").lower()
+    return any(w in t for w in MCP_REFUSED)
+
+
+def run_claude(system, prompt, cwd, on_delta=None, extra=(), stream_json=False, on_event=None, timeout=WORK_TIMEOUT):
+    """`claude -p` headless with streamed JSON output, built-in tools off. extra: more arguments (Clarie's MCP server for Ask
+    Clarie; without it, --strict-mcp-config keeps the user's own servers out). on_delta(piece) gets the text as it streams,
+    on_delta(None) when a new turn starts (after a tool call: only the latest turn is the answer). on_event(e) sees every
+    JSON event (Ask Clarie follows Clarie's tool calls with it). stream_json: prompt is one stream-json message line (images).
+    Returns {"text", "error", "stderr", "code"}."""
     out = {"text": [], "result": None, "error": None, "started": False}
     def line(l):
         try: e = json.loads(l)
         except ValueError: return
+        if on_event: on_event(e)
         t = e.get("type")
         if t == "stream_event":
             ev = e.get("event") or {}
@@ -131,41 +150,71 @@ def _claude(system, user, on_delta, stream_json=False):
             else: out["result"] = e.get("result")
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f: f.write(system)
     try:
-        # no built-in tools, none of the user's MCP servers (--strict-mcp-config with no --mcp-config): a plain model
         argv = [agents.find_cli("claude"), "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-                "--system-prompt-file", f.name, "--tools", "", "--strict-mcp-config"]
+                "--system-prompt-file", f.name, "--tools", ""] + (list(extra) or ["--strict-mcp-config"])
         if on_delta: argv.append("--include-partial-messages")
         if stream_json: argv += ["--input-format", "stream-json"]
-        code, err = run(argv, user, _workdir(), line, WORK_TIMEOUT)
+        code, err = run(argv, prompt, cwd, line, timeout)
     finally: os.remove(f.name)
     text = out["result"] if out["result"] is not None else "".join(out["text"])
-    if out["error"]:
-        if needs_login(out["error"]): raise AgentLogin("claude-code")
-        raise RuntimeError("Claude Code: " + out["error"][:300])
-    if not text.strip():
-        if needs_login(err): raise AgentLogin("claude-code")
-        raise RuntimeError(f"Claude Code exited ({code}) without an answer. {err}".strip()[:400])
-    return text.strip()
+    return {"text": text or "", "error": out["error"], "stderr": err, "code": code}
 
 
-def _codex(system, user, on_delta, images=()):
-    """images: image files to attach (-i), shown to the model before the prompt."""
+def run_codex(prompt, cwd, extra=(), images=(), on_message=None, on_event=None, timeout=WORK_TIMEOUT):
+    """`codex exec --json` in a read-only sandbox. extra: more arguments (-c overrides for Clarie's MCP server); images: files
+    shown to the model (-i). on_message(text) gets each whole message (Codex doesn't stream words); on_event(e) every event.
+    Returns {"text", "error", "stderr", "code"}."""
     out = {"text": None, "error": None}
     def line(l):
         try: e = json.loads(l)
         except ValueError: return
+        if on_event: on_event(e)
         t, item, msg = e.get("type"), e.get("item") or {}, e.get("msg") or {}
-        if t == "item.completed" and item.get("type") in ("agent_message", "assistant_message"): out["text"] = item.get("text")
-        elif msg.get("type") == "agent_message": out["text"] = msg.get("message")              # older Codex versions
+        text = None
+        if t == "item.completed" and item.get("type") in ("agent_message", "assistant_message"): text = item.get("text")
+        elif msg.get("type") == "agent_message": text = msg.get("message")              # older Codex versions
         elif t in ("error", "turn.failed") or msg.get("type") == "error":
             out["error"] = (e.get("error") or {}).get("message") if isinstance(e.get("error"), dict) else (e.get("message") or msg.get("message") or "error")
-    wd = _workdir()
-    argv = [agents.find_cli("codex"), "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "-C", wd]
+        if text:
+            out["text"] = text
+            if on_message: on_message(text)
+    argv = [agents.find_cli("codex"), "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "-C", cwd]
+    argv += list(extra)
     for f in images: argv += ["-i", f]
     argv += ["--", "-"]                       # "--": the "-" (prompt on stdin) is not taken as one more image
-    code, err = run(argv, system + "\n\n" + user, wd, line, WORK_TIMEOUT)
-    if out["text"]:
-        if on_delta: on_delta(out["text"])
-        return out["text"].strip()
-    if needs_login(str(out["error"] or "") + " " + err): raise AgentLogin("codex")
-    raise RuntimeError("Codex: " + str(out["error"] or err or f"exited ({code}) without an answer")[:300])
+    code, err = run(argv, prompt, cwd, line, timeout)
+    return {"text": out["text"] or "", "error": out["error"], "stderr": err, "code": code}
+
+
+def claude_answer(r, refusable=False):
+    """The answer in a run_claude result. Raises AgentLogin when Claude Code isn't signed in. refusable: None (instead of an
+    error) when it refused Clarie's MCP server and gave nothing, so the caller can try again without it."""
+    text = r["text"]
+    if r["error"]:
+        if needs_login(r["error"]): raise AgentLogin("claude-code")
+        if refusable and not text.strip() and refused_mcp(r["error"]): return None
+        raise RuntimeError("Claude Code: " + r["error"][:300])
+    if not text.strip():
+        if needs_login(r["stderr"]): raise AgentLogin("claude-code")
+        if refusable and refused_mcp(r["stderr"]): return None
+        raise RuntimeError(f"Claude Code exited ({r['code']}) without an answer. {r['stderr']}".strip()[:400])
+    return text.strip()
+
+
+def codex_answer(r, refusable=False):
+    """The answer in a run_codex result (see claude_answer)."""
+    if r["text"].strip(): return r["text"].strip()
+    why = str(r["error"] or "") + " " + r["stderr"]
+    if needs_login(why): raise AgentLogin("codex")
+    if refusable and refused_mcp(why): return None
+    raise RuntimeError("Codex: " + str(r["error"] or r["stderr"] or f"exited ({r['code']}) without an answer")[:300])
+
+
+def _claude(system, user, on_delta, stream_json=False):
+    return claude_answer(run_claude(system, user, _workdir(), on_delta, stream_json=stream_json))
+
+
+def _codex(system, user, on_delta, images=()):
+    text = codex_answer(run_codex(system + "\n\n" + user, _workdir(), images=images))
+    if on_delta: on_delta(text)
+    return text

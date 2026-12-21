@@ -1,7 +1,7 @@
 """Clarie backend: local HTTP API + SSE for the dashboard. Spawns live.py (recording/live subtitles) and post.py (refine/minutes)."""
 import http.server, socketserver, json, os, sys, threading, subprocess, queue, signal, time, re, mimetypes, datetime, urllib.parse
 import shutil, shlex, secrets, hmac, hashlib, http.cookies
-import core, model, sample, updater, agents, detect, chat, memory, todo_sync, speakers, notes, focus, share
+import core, model, sample, updater, agents, detect, chat, memory, todo_sync, speakers, notes, focus, share, localagent
 import todos as TD
 
 PORT = int(os.environ.get("MP_PORT", "8765"))
@@ -1017,11 +1017,12 @@ class H(http.server.BaseHTTPRequestHandler):
                                            on_delta=lambda piece: out({"reset": True} if piece is None else {"d": piece}), engine_id=eng,
                                            on_action=lambda a: out({"action": a}), extra=upcoming_text() if home else "")
                 out({"done": True, "text": text, "engine": eng, "actions": acts})
+            except localagent.AgentLogin as e:          # the page offers to sign in or to switch to another agent
+                out({"error": "AGENT_LOGIN:" + e.engine})
             except Exception as e:
                 core.log("chat failed", sid, e)
                 # the user's own agent (Claude Code, Codex): its message helps them fix it; Clarie's model: never the raw error
-                m = str(e)
-                out({"error": m[:200] if eng != "clarie" or m.startswith("AGENT_LOGIN:") else core.user_error(e)})
+                out({"error": str(e)[:200] if eng != "clarie" else core.user_error(e)})
         finally:
             with lock: S["chatting"].discard(sid)
 

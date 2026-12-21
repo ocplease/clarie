@@ -47,17 +47,6 @@ def _mcp_entry():
     return agents.entry("clarie")
 
 
-# Words in an agent's error that mean it refused Clarie's server on its command line (an older version that lacks the flag or the
-# setting, or an organization's settings that forbid it): the answer is then retried the old way, with only what its config gives.
-# Never after a change was made, which the retry would make again.
-MCP_REFUSED = ("mcp", "unknown option", "unexpected argument", "unrecognized", "configuration")
-
-
-def _mcp_refused(text):
-    t = (text or "").lower()
-    return any(w in t for w in MCP_REFUSED)
-
-
 HOME = "home"                # the home page's conversation: about all of the user's meetings, not one
 
 
@@ -353,58 +342,35 @@ def _dialogue(turns): return localagent.dialogue(turns, "You (Clarie)")
 
 
 def _claude_code(system, turns, cwd, on_delta, on_action=lambda a: None, inject=True):
-    """Claude Code, headless: `claude -p` with streamed output. Its built-in tools are off; Clarie's MCP tools are allowed (reading
-    other meetings, adding to-dos; the Connect page's access level applies). inject: hand it Clarie's MCP server with --mcp-config
+    """Claude Code, headless (localagent.run_claude). Its built-in tools are off; Clarie's MCP tools are allowed (reading other
+    meetings, adding to-dos; the Connect page's access level applies). inject: hand it Clarie's MCP server with --mcp-config
     (--strict-mcp-config: none of the user's own servers start); False only for the retry when this Claude Code refuses that, and
-    then the tools are there only if the user connected Clarie to Claude Code."""
-    out = {"text": [], "result": None, "error": None, "started": False, "uses": {}, "acted": False}
-    def line(l):
-        try: e = json.loads(l)
-        except ValueError: return
+    then the tools are there only if the user connected Clarie to Claude Code. None: it refused (try again with inject=False)."""
+    uses, acted = {}, [False]
+    def event(e):                                   # Clarie's tool calls, for the chips under the answer
         t = e.get("type")
         content = ((e.get("message") or {}).get("content") or []) if t in ("assistant", "user") else []
         for b in content if isinstance(content, list) else []:
             if b.get("type") == "tool_use" and str(b.get("name", "")).startswith("mcp__clarie__"):
-                out["uses"][b.get("id")] = (b["name"][len("mcp__clarie__"):], b.get("input") or {})
-            elif b.get("type") == "tool_result" and b.get("tool_use_id") in out["uses"] and not b.get("is_error"):
-                name, args = out["uses"].pop(b["tool_use_id"])
+                uses[b.get("id")] = (b["name"][len("mcp__clarie__"):], b.get("input") or {})
+            elif b.get("type") == "tool_result" and b.get("tool_use_id") in uses and not b.get("is_error"):
+                name, args = uses.pop(b["tool_use_id"])
                 body = b.get("content")
                 if isinstance(body, list): body = "".join(x.get("text", "") for x in body if isinstance(x, dict))
                 try: act = _action(name, args, json.loads(body or "null"))
                 except ValueError: act = None
-                if act: out["acted"] = True; on_action(act)
-        if t == "stream_event":
-            ev = e.get("event") or {}
-            if ev.get("type") == "message_start":
-                if out["started"]: out["text"] = []; on_delta(None)      # a new turn after a tool call: show only the latest text
-                out["started"] = True
-            elif ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
-                piece = ev["delta"].get("text") or ""
-                out["text"].append(piece); on_delta(piece)
-        elif t == "result":
-            if e.get("is_error") or e.get("subtype") != "success": out["error"] = str(e.get("result") or e.get("subtype") or "error")
-            else: out["result"] = e.get("result")
+                if act: acted[0] = True; on_action(act)
     temps = []
     def temp(suffix, text):
         with tempfile.NamedTemporaryFile("w", suffix=suffix, delete=False, encoding="utf-8") as f: f.write(text)
         temps.append(f.name); return f.name
     try:
-        argv = [agents.find_cli("claude"), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-                "--no-session-persistence", "--system-prompt-file", temp(".md", system), "--tools", "", "--allowedTools", "mcp__clarie"]
-        if inject:
-            argv += ["--mcp-config", temp(".json", json.dumps({"mcpServers": {"clarie": _mcp_entry()}})), "--strict-mcp-config"]
-        code, err = localagent.run(argv, _dialogue(turns), cwd, line)
+        extra = ["--allowedTools", "mcp__clarie"]
+        if inject: extra += ["--mcp-config", temp(".json", json.dumps({"mcpServers": {"clarie": _mcp_entry()}})), "--strict-mcp-config"]
+        r = localagent.run_claude(system, _dialogue(turns), cwd, on_delta, extra=extra, on_event=event, timeout=localagent.TIMEOUT)
     finally:
         for n in temps: os.remove(n)
-    text = out["result"] if out["result"] is not None else "".join(out["text"])
-    if out["error"]:
-        if localagent.needs_login(out["error"]): raise RuntimeError("AGENT_LOGIN:claude-code")   # the page offers to sign in or switch
-        if inject and not text.strip() and not out["acted"] and _mcp_refused(out["error"]): return None
-        raise RuntimeError("Claude Code: " + out["error"][:300])
-    if not text.strip():
-        if inject and not out["acted"] and _mcp_refused(err): return None
-        raise RuntimeError(f"Claude Code exited ({code}) without an answer. {err}".strip())
-    return text.strip()
+    return localagent.claude_answer(r, refusable=inject and not acted[0])
 
 
 def _codex_mcp_args():
@@ -418,19 +384,12 @@ def _codex_mcp_args():
 
 
 def _codex(system, turns, cwd, on_delta, on_action=lambda a: None, inject=True):
-    """Codex, headless: `codex exec --json` in a read-only sandbox. It reports whole messages, not word by word.
+    """Codex, headless (localagent.run_codex) in a read-only sandbox. It reports whole messages, not word by word.
     inject: hand it Clarie's MCP server (_codex_mcp_args); False only for the retry when this Codex refuses that."""
-    out = {"text": None, "error": None, "acted": False}
-    def line(l):
-        try: e = json.loads(l)
-        except ValueError: return
-        t, item, msg = e.get("type"), e.get("item") or {}, e.get("msg") or {}
-        text = None
-        if t == "item.completed" and item.get("type") in ("agent_message", "assistant_message"): text = item.get("text")
-        elif msg.get("type") == "agent_message": text = msg.get("message")              # older Codex versions
-        elif t in ("error", "turn.failed") or msg.get("type") == "error":
-            out["error"] = (e.get("error") or {}).get("message") if isinstance(e.get("error"), dict) else (e.get("message") or msg.get("message") or "error")
-        elif t == "item.completed" and item.get("type") == "mcp_tool_call" and item.get("server") == "clarie" \
+    acted = [False]
+    def event(e):
+        item = e.get("item") or {}
+        if e.get("type") == "item.completed" and item.get("type") == "mcp_tool_call" and item.get("server") == "clarie" \
                 and item.get("status") == "completed" and not item.get("error"):
             body = "".join(x.get("text", "") for x in (item.get("result") or {}).get("content") or [] if isinstance(x, dict))
             args = item.get("arguments")
@@ -439,16 +398,10 @@ def _codex(system, turns, cwd, on_delta, on_action=lambda a: None, inject=True):
                 except ValueError: args = None
             try: act = _action(item.get("tool"), args if isinstance(args, dict) else {}, json.loads(body or "null"))
             except ValueError: act = None
-            if act: out["acted"] = True; on_action(act)
-        if text:
-            out["text"] = text; on_delta(None); on_delta(text)
-    argv = [agents.find_cli("codex"), "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "-C", cwd]
-    if inject: argv += _codex_mcp_args()
-    code, err = localagent.run(argv + ["-"], system + "\n\n" + _dialogue(turns), cwd, line)
-    if out["text"]: return out["text"].strip()
-    if localagent.needs_login(str(out["error"] or "") + " " + err): raise RuntimeError("AGENT_LOGIN:codex")
-    if inject and not out["acted"] and _mcp_refused(str(out["error"] or "") + " " + err): return None
-    raise RuntimeError("Codex: " + str(out["error"] or err or f"exited ({code}) without an answer")[:300])
+            if act: acted[0] = True; on_action(act)
+    r = localagent.run_codex(system + "\n\n" + _dialogue(turns), cwd, extra=_codex_mcp_args() if inject else (),
+                             on_message=lambda text: (on_delta(None), on_delta(text)), on_event=event, timeout=localagent.TIMEOUT)
+    return localagent.codex_answer(r, refusable=inject and not acted[0])
 
 
 def ask(detail, question, ui_lang="zh", live=False, on_delta=None, engine_id=None, on_action=None, extra=""):
