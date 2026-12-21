@@ -251,6 +251,7 @@ def undo(sid, u):
             for k in ("resolution", "closed_by", "closed_in", "close_reason", "merged_into"): t.pop(k, None)
             t["done"] = bool(b.get("done")); t["ai_skip"] = True
             core.write_json(os.path.join(core.sdir(u["sid"]), "todos.json"), items)
+        core.changed(u["sid"])
         if u["action"] == "update":
             ed = {k: b.get(k) if b.get(k) is not None else "" for k in ("task", "owner", "due", "due_date") if k in (u.get("changes") or {}) or (k == "due" and "due_date" in (u.get("changes") or {}))}
             if "owner" in ed: ed["mine"] = bool(b.get("mine")); ed["owner"] = ed["owner"] or core.KEEP

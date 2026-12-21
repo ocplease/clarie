@@ -193,6 +193,7 @@ def update(sid, key, done=None, **edits):
         items[i].update(edits)
         if done is not None: items[i]["done"] = bool(done)
         core.write_json(os.path.join(core.sdir(sid), "todos.json"), items)
+        core.changed(sid)
         return i, items[i]
 
 
@@ -221,6 +222,7 @@ def add(sid, task, owner="", due="", due_date=None, priority="中", context="", 
         while (i := new_id()) in taken: pass
         items.append(dict(t, id=i, due_date=dd, mine=owner.lower() == "me" or is_me(own), done=False, added_by=added_by))
         core.write_json(os.path.join(core.sdir(sid), "todos.json"), items)
+        core.changed(sid)
         return len(items) - 1, items[-1]
 
 
@@ -235,6 +237,7 @@ def delete(sid, key):
             if len(ai) == len(items): ai.pop(i); core.write_json(os.path.join(core.sdir(sid), f), mn)
         gone = items.pop(i)
         core.write_json(os.path.join(core.sdir(sid), "todos.json"), items)
+        core.changed(sid)
         return gone
 
 

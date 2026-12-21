@@ -1234,6 +1234,21 @@ def data_lock():
             _unlock_fd(fd); os.close(fd)
 
 
+# Someone changed a meeting's to-dos or notes here (the dashboard, Ask Clarie, an agent through MCP, to-do sync). The server
+# registers share.kick, so a shared meeting's cloud copy hears about it soon. In post.py (a child of the server) nothing is
+# registered: the change is reported to the server as an event instead. Other processes (an agent's MCP server) tell the
+# server through /api/notify.
+on_change = []
+
+
+def changed(sid):
+    if on_change:
+        for f in on_change:
+            try: f(sid)
+            except Exception as e: log("change hook failed:", e)
+    elif SESSION: emit(ev="data_changed", changed=sid)
+
+
 def write_json(path, obj, indent=1):
     """Replace a JSON file atomically: readers see the old file or the new one, never half of one."""
     tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"

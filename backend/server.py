@@ -235,6 +235,9 @@ def stop_live():
 
 # ---------------------------------------------------------------- post
 def on_post(sid, ev):
+    if ev.get("ev") == "data_changed":          # post.py changed a meeting's to-dos (to-do sync closes earlier meetings' ones)
+        if valid_sid(ev.get("changed")): share.kick(ev["changed"])
+        return
     if ev.get("ev") == "export":
         if 0 <= ev.get("pct", -1) < 1: S["export"][sid] = ev["pct"]
         else: S["export"].pop(sid, None)
@@ -780,7 +783,6 @@ class H(http.server.BaseHTTPRequestHandler):
                 m = core.read_meta(sid) or {}
                 act = b.get("action")
                 if act in ("add", "delete", "edit") and m.get("status") in todo_sync.BUSY: return self.send_json({"error": "BUSY"}, 409)
-                if (m.get("share") or {}).get("id"): share.kick(sid)      # shared: the edit below goes up shortly
                 if act == "delete":
                     try: gone = TD.delete(sid, b.get("id"))
                     except KeyError: return self.send_json({"error": "not found"}, 404)
@@ -827,7 +829,6 @@ class H(http.server.BaseHTTPRequestHandler):
                 if not known_sid(sid): return self.send_json({"error": "not found"}, 404)
                 if a == "save":
                     m = notes.save(sid, b.get("text"), b.get("title"), b.get("lang"))
-                    if (m.get("share") or {}).get("id"): share.kick(sid)
                     if "title" in b: broadcast({"ev": "note_title", "session": sid, "title": m.get("title") or ""})
                     return self.send_json({"ok": True, "meta": m})
                 if a == "generate":
@@ -944,6 +945,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/api/notify":         # checkout finished in the system browser -> app re-reads the plan; an AI agent changed a meeting
                 if b.get("ev") == "agent_changed":
                     if not authed: return self.send_json({"error": "forbidden"}, 403)
+                    if valid_sid(b.get("session")): share.kick(b["session"])     # an agent's MCP server changed it: a shared copy hears soon
                     broadcast({"ev": "agent_changed", "session": str(b.get("session") or "")[:80]}); return self.send_json({"ok": True})
                 if b.get("ev") != "billing_changed": return self.send_json({"error": "bad event"}, 400)
                 broadcast({"ev": "billing_changed"}); return self.send_json({"ok": True})
@@ -1092,6 +1094,7 @@ if __name__ == "__main__":
     if core.IS_WIN: model.start()      # Windows has no built-in recognizer to fall back on: fetch SenseVoice, then Whisper, right away
     threading.Thread(target=DET.run, daemon=True).start()
     share.start(broadcast)       # shared meetings: keep them in step with their cloud copy
+    core.on_change.append(share.kick)       # ... including what Ask Clarie and to-do sync change in this process
     write_token_file()
     print(f"Clarie backend on http://127.0.0.1:{PORT}  data={core.DATA}  archive={core.ARCHIVE}  llm={core.llm_mode()}", flush=True)
     if not os.environ.get("MP_TOKEN"): print(f"open http://127.0.0.1:{PORT}/?t={TOKEN}", flush=True)     # development in a browser

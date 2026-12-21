@@ -431,6 +431,7 @@ def t_update_meeting(meeting_id, title=None, summary=None, decisions=None, risks
             if title: mn["title"] = title
             save(meeting_id, f, mn)
     if title: core.update_meta(meeting_id, title=title)
+    core.changed(meeting_id)
     parts = (["title"] if title else []) + [k.replace("_", " ") for k in lists]
     changed(dict(m, title=title or title_of(m)), "update_meeting", "meeting", ", ".join(parts), f"Edited the {', '.join(parts)} of {title or title_of(m)}")
     return dict(t_get_meeting(meeting_id), ok=True)

@@ -118,7 +118,7 @@ def save(sid, text=None, title=None, lang=None):
     if title is not None:
         title = str(title).strip()[:200]
         out.update(title=title, title_set=bool(title))
-    if out: core.update_meta(sid, **out)
+    if out: core.update_meta(sid, **out); core.changed(sid)
     return core.read_meta(sid)
 
 

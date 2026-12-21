@@ -187,6 +187,22 @@ def test_ids_from_the_web_must_be_ids():
     assert all(TD.valid_id(t["id"]) for t in TD.load(SID))
 
 
+def test_every_local_edit_is_announced():
+    """The dashboard, Ask Clarie, to-do sync and agents all change to-dos and notes; each change reaches core.changed, which the
+    server hooks to share.kick so a shared meeting goes up soon (it used to wait for the next change made in the dashboard)."""
+    import mcp_server, todo_sync
+    setup(); seen = []
+    core.on_change.append(seen.append)
+    try:
+        TD.add(SID, "Write the FAQ"); TD.update(SID, "t0000a1", done=True); TD.delete(SID, "t0000a2")
+        notes.save(SID, "New notes", lang="en")
+        mcp_server.t_update_meeting(SID, summary=["Shipped"])
+        TD.update(SID, "t0000a3", done=True, resolution="done", closed_by="ai", closed_in=SID)
+        todo_sync.undo(SID, {"sid": SID, "id": "t0000a3", "action": "done", "before": {"done": False}})
+    finally: core.on_change.remove(seen.append)
+    assert seen == [SID] * 7, seen
+
+
 if __name__ == "__main__":
-    test_snapshot(); test_share_and_sync_both_ways(); test_ids_from_the_web_must_be_ids()
+    test_snapshot(); test_share_and_sync_both_ways(); test_ids_from_the_web_must_be_ids(); test_every_local_edit_is_announced()
     print("share tests passed")
