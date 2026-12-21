@@ -995,6 +995,8 @@ async function pickML(l){const d=detail,cost=st.translation_cost||10;
 const unspec=v=>(v==='未指定'||!v)?t('unspec'):v;
 
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// a value inside a quoted JS string in an inline handler (onclick="f('...')"): escaped for the string, then for the attribute
+const jsa=s=>esc(String(s??'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/[\r\n\u2028\u2029]/g,' '));
 const STEPS=['prep','asr','overview','refine','burn','minutes','archive'];
 let llmErr='',llmOk=true, st={sessions:[],live_sid:null,live_cues:[],live_status:'',llm:null}, sel=null, detail=null, tab='minutes', partial='', winSel=null, wins=[];
 const api=(p,b)=>fetch(p,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:undefined).then(r=>r.json());
@@ -1021,7 +1023,7 @@ const mtitle=s=>s.sample?t('sampleTitle'):s.kind==='note'?(s.title||t('nNew')):(
 const stag=s=>s.sample?`<span class="badge b-sample">${t('sampleTag')}</span>`:'';
 function renderList(){const ss=st.sessions;$('meetCnt').textContent=ss.length||'';$('meetChev').classList.toggle('open',meetOpen);$('list').classList.toggle('open',meetOpen);
  $('navMeet').classList.toggle('sel',view==='meeting'&&!meetOpen);
- $('list').innerHTML=ss.length?ss.map(s=>`<div class="it ${view==='meeting'&&s.id===sel?'sel':''}" onclick="pick('${s.id}')" oncontextmenu="event.preventDefault();delMeeting('${s.id}')" title="${esc(STT(s.status))} · ${esc(t('delHint'))}"><span class="sdot ${s.status}"></span><span class="t">${esc(mtitle(s))}</span><span class="d">${esc((s.started||'').slice(5,10).replace('-','/'))}</span></div>`).join(''):'<div class="more">'+t('noMeet')+'</div>'}
+ $('list').innerHTML=ss.length?ss.map(s=>`<div class="it ${view==='meeting'&&s.id===sel?'sel':''}" onclick="pick('${jsa(s.id)}')" oncontextmenu="event.preventDefault();delMeeting('${jsa(s.id)}')" title="${esc(STT(s.status))} · ${esc(t('delHint'))}"><span class="sdot ${s.status}"></span><span class="t">${esc(mtitle(s))}</span><span class="d">${esc((s.started||'').slice(5,10).replace('-','/'))}</span></div>`).join(''):'<div class="more">'+t('noMeet')+'</div>'}
 async function delMeeting(id){const m=st.sessions.find(s=>s.id===id);if(!m)return;if(m.sample)return removeSample();
  if(['recording','starting','stopping','processing'].includes(m.status))return alert(t('delBusy'));
  if(!await askConfirm(t('delTitle'),t('delBody',m.title||m.window_title||id),t('delete')))return;
@@ -1038,10 +1040,10 @@ function detailHead(m,title){if(m.kind==='note')return noteHead(m,title);const d
  let c=fuBtn(m,d);
  c+=when?`<span class="mchip" title="${esc(m.started||'')}">${ICON.cal}${esc(when)}${dur?`<span class="dim">· ${esc(dur)}</span>`:''}</span>`:'';
  if(ppl.length)c+=`<button class="mchip" title="${esc(ppl.join(', '))}" onclick="showPeople()"><span class="avs">${ppl.slice(0,3).map(avatar).join('')}</span>${esc(ppl.length===1?ppl[0]:ppl[0]+' +'+(ppl.length-1))}</button>`;
- if(!live)c+=`<button class="mchip" title="${t('openFolder')}" onclick="openF('${m.id}','folder')">${ICON.fold}${t('folderChip')}</button>`;
+ if(!live)c+=`<button class="mchip" title="${t('openFolder')}" onclick="openF('${jsa(m.id)}','folder')">${ICON.fold}${t('folderChip')}</button>`;
  if(live)c+=m.id===st.live_sid?'':`<span class="mchip rec"><span class="rdot"></span>${STT(m.status)}</span>`;
  if(!live||m.status==='paused'){if(m.sample)c+=`<button class="mchip del" onclick="removeSample()">${ICON.trash}${t('sampleRemove')}</button>`;
-  else if(!run)c+=`<button class="mchip del" title="${t('delete')}" onclick="delMeeting('${m.id}')">${ICON.trash}${t('delete')}</button>`}
+  else if(!run)c+=`<button class="mchip del" title="${t('delete')}" onclick="delMeeting('${jsa(m.id)}')">${ICON.trash}${t('delete')}</button>`}
  if(!live&&!run&&m.status==='done')c=shareChip(m)+c;
  return `<div class="dhead"><h1 class="dtitle">${esc(title)}${stag(m)}</h1><div class="metas">${c}</div>${live||run?'':fuErr(m)}</div>`}
 // Follow up: the main part follows the meeting up in its original language; the arrow (and, once done, the whole button) opens
@@ -1056,12 +1058,12 @@ function fuBtn(m,d){if(['recording','starting'].includes(m.status))return '';
  if(done)return `<span class="fuwrap ${fuOpen?'open':''}"><button class="fubtn" onclick="toggleFu(event)">${logo}${esc(langLabel(d,ML))}${ICON.chev}</button>${menu}</span>`;
  if(m.status==='done')return '';      // details still loading
  if(m.status==='error'&&m.no_audio)return '';   // the file has no sound: following up again would fail the same way
- return `<span class="fuwrap ${fuOpen?'open':''}"><button class="fubtn split" onclick="followUp('${m.id}')">${logo}${t('generate')}</button><button class="fubtn dd" onclick="toggleFu(event)">${ICON.chev}</button>${menu}</span>`}
+ return `<span class="fuwrap ${fuOpen?'open':''}"><button class="fubtn split" onclick="followUp('${jsa(m.id)}')">${logo}${t('generate')}</button><button class="fubtn dd" onclick="toggleFu(event)">${ICON.chev}</button>${menu}</span>`}
 function fuMenu(m,d,done){const orig=done?dOrig(d):null;
  const item=l=>{const cur=done&&l===ML,r=done&&ready(d,l),nm=l===orig?t('origLang',mlName(l)):mlName(l);
-  return `<div class="fui ${cur?'cur':''}" onclick="pickFu('${m.id}','${l}')"><span class="fun">${esc(nm)}</span>${cur&&!m.sample?`<span class="fux" title="${t('regen')}" onclick="event.stopPropagation();regenFu('${m.id}')">${ICON.redo}</span>`:''}${cur?`<span class="fuck">${ICON.check}</span>`:r?'<span class="fudot"></span>':''}</div>`};
+  return `<div class="fui ${cur?'cur':''}" onclick="pickFu('${jsa(m.id)}','${l}')"><span class="fun">${esc(nm)}</span>${cur&&!m.sample?`<span class="fux" title="${t('regen')}" onclick="event.stopPropagation();regenFu('${jsa(m.id)}')">${ICON.redo}</span>`:''}${cur?`<span class="fuck">${ICON.check}</span>`:r?'<span class="fudot"></span>':''}</div>`};
  const others=mlLangs().filter(l=>l!==orig&&(!m.sample||ready(d,l)));
- const first=done?item(orig):`<div class="fui" onclick="followUp('${m.id}')"><span class="fun">${t('origAuto')}</span></div>`;
+ const first=done?item(orig):`<div class="fui" onclick="followUp('${jsa(m.id)}')"><span class="fun">${t('origAuto')}</span></div>`;
  return `<div class="fumenu" onclick="event.stopPropagation()">${first}${others.length?`<div class="fusep"></div><div class="fuh">${t('fuLangs')}</div>`+others.map(item).join(''):''}</div>`}
 function toggleFu(e){e.stopPropagation();fuOpen=!fuOpen;renderMain()}
 document.addEventListener('click',()=>{if(fuOpen){fuOpen=false;renderMain()}});
@@ -1182,8 +1184,8 @@ function noteHead(m,title){const d=detail&&detail.meta.id===m.id?detail:null,k=d
  let c=`<span class="mchip" title="${esc(m.started||'')}">${ICON.cal}${esc(k?dayLabel(k)+' '+(m.started||'').slice(11,16):'')}</span>`;
  c+=ppl.length?`<button class="mchip" title="${esc(ppl.join(', '))}" onclick="showPeople()"><span class="avs">${ppl.slice(0,3).map(avatar).join('')}</span>${esc(ppl.length===1?ppl[0]:ppl[0]+' +'+(ppl.length-1))}</button>`
   :`<span class="mchip">${SICON.people}${t('youChip')}</span>`;
- c+=`<button class="mchip" title="${t('openFolder')}" onclick="openF('${m.id}','folder')">${ICON.fold}${t('folderChip')}</button>`;
- c+=`<span class="nsaved" id="nSaved"></span><button class="mchip del" title="${t('delete')}" onclick="delMeeting('${m.id}')">${ICON.trash}${t('delete')}</button>`;
+ c+=`<button class="mchip" title="${t('openFolder')}" onclick="openF('${jsa(m.id)}','folder')">${ICON.fold}${t('folderChip')}</button>`;
+ c+=`<span class="nsaved" id="nSaved"></span><button class="mchip del" title="${t('delete')}" onclick="delMeeting('${jsa(m.id)}')">${ICON.trash}${t('delete')}</button>`;
  if(!m.sample)c=shareChip(m)+c;
  return `<div class="dhead"><input class="ntitle" id="noteTitle" data-sid="${m.id}" maxlength="200" placeholder="${esc(t('nNew'))}" value="${esc(title)}" oninput="titleInput(this)"><div class="metas">${c}</div>${d&&d.notes_error?`<div class="mut err" style="margin-top:8px">${esc(d.notes_error.includes('INSUFFICIENT')?t('insufficient'):errT(d.notes_error))}</div>`:''}</div>`}
 function noteInput(el,e){const key=el.dataset.key,sid=el.dataset.sid;if(e&&e.isComposing)return;   // an input method is still composing: wait for its text
@@ -1277,19 +1279,19 @@ function renderResult(d){if(tab==='todo'&&tdEditing()){clearTimeout(RR_LATER);RR
   b=tuPanel(d)+`<div class="row" style="margin:0 0 8px"><span class="mut">${t('filterOwner')}</span><select id="ownerF" style="width:200px" onchange="renderResult(detail)"><option value="">${t('all')}</option>${all.some(x=>x.owner_is_me)?`<option value="__me" ${of==='__me'?'selected':''}>${t('youChip')}</option>`:''}${owners.map(o=>`<option ${of===o?'selected':''}>${esc(o)}</option>`).join('')}</select><div class="sp"></div>${tuBtn(d)}</div>
   <table class="${edt&&!live?'tded':''}"><tr><th></th><th>${t('cTask')}</th><th>${t('cOwner')}</th><th>${t('cDue')}</th><th>${t('cPri')}</th><th>${t('cTime')}</th></tr>${items.map((x,i)=>({x,i,v:tr[i]})).filter(o=>!of||(of==='__me'?o.x.owner_is_me:unspec(o.v.owner)===of)).map(({x,i,v})=>{TDV[sid+'#'+x.id]={task:v.task,context:v.context,owner:v.owner};const ed=edt&&!live&&x.id;
    const due=dueLabel(Object.assign({},x,{due:v.due}))||esc(unspec(v.due)),said=x.due_date&&v.due&&v.due!=='未指定'&&v.due!==x.due_date?`<div class="mut" style="font-size:var(--fs-micro)">${esc(v.due)}</div>`:'';
-   const me=x.id&&!d.meta.sample&&!x.owner_is_me?`<button class="mebtn" title="${esc(t('takeIt'))}" onclick="takeTodo('${sid}','${x.id}',true)">${t('meBtn')}</button>`:'';
+   const me=x.id&&!d.meta.sample&&!x.owner_is_me?`<button class="mebtn" title="${esc(t('takeIt'))}" onclick="takeTodo('${jsa(sid)}','${jsa(x.id)}',true)">${t('meBtn')}</button>`:'';
    if(ed){const own=x.owner_is_me?(st.profile?.name||t('youChip')):ownVal(v.owner);
-    return `<tr class="${x.done?'done':''}" data-s="${sid}" data-id="${esc(x.id)}"><td><input type="checkbox" ${x.done?'checked':''} onchange="tick('${sid}',${i},this.checked)"></td>
+    return `<tr class="${x.done?'done':''}" data-s="${sid}" data-id="${esc(x.id)}"><td><input type="checkbox" ${x.done?'checked':''} onchange="tick('${jsa(sid)}',${i},this.checked)"></td>
     <td>${tdCell('task',v.task,'')}${tdCell('context',v.context||'',t('tdCtx'),'ctx')}${resNote(x)}</td>
     <td style="white-space:nowrap">${tdCell('owner',own,t('unspec'),'own'+(x.owner_is_me?' me':''))}${me}</td>
     <td><label class="tdd">${due}<input type="date" data-f="due_date" value="${esc(x.due_date||'')}" data-v="${esc(x.due_date||'')}" onclick="try{this.showPicker()}catch(e){}" onchange="tdSave(this)"></label>${said}</td>
     <td><select class="tdc pr-${esc(x.priority)}" data-f="priority" data-v="${esc(x.priority)}" onchange="tdSave(this)">${['高','中','低'].map(p=>`<option value="${p}" ${p===x.priority?'selected':''}>${esc(t('pri_'+p))}</option>`).join('')}</select></td><td class="mut">${esc(x.ts||'')}</td></tr>`}
-   return `<tr class="${x.done?'done':''}"><td><input type="checkbox" ${x.done?'checked':''} onchange="tick('${sid}',${i},this.checked)"></td><td>${esc(v.task)}<div class="mut" style="font-size:var(--fs-micro)">${esc(v.context||'')}</div>${resNote(x)}</td><td style="white-space:nowrap">${x.owner_is_me?`<span class="chip you" title="${esc(t('giveBack'))}" onclick="takeTodo('${sid}','${x.id}',false)">${t('youChip')}</span>`:`<span class="chip">${esc(unspec(v.owner))}</span>${me}`}</td><td>${due}${said}</td><td class="pr-${esc(x.priority)}">${esc(t('pri_'+x.priority))}</td><td class="mut">${esc(x.ts||'')}</td></tr>`}).join('')}${edt&&!live?`<tr class="tdnew" data-s="${sid}"><td></td><td colspan="5">${tdCell('task','',t('tdAddBtn'),'',1)}</td></tr>`:''}</table>`}
+   return `<tr class="${x.done?'done':''}"><td><input type="checkbox" ${x.done?'checked':''} onchange="tick('${jsa(sid)}',${i},this.checked)"></td><td>${esc(v.task)}<div class="mut" style="font-size:var(--fs-micro)">${esc(v.context||'')}</div>${resNote(x)}</td><td style="white-space:nowrap">${x.owner_is_me?`<span class="chip you" title="${esc(t('giveBack'))}" onclick="takeTodo('${jsa(sid)}','${jsa(x.id)}',false)">${t('youChip')}</span>`:`<span class="chip">${esc(unspec(v.owner))}</span>${me}`}</td><td>${due}${said}</td><td class="pr-${esc(x.priority)}">${esc(t('pri_'+x.priority))}</td><td class="mut">${esc(x.ts||'')}</td></tr>`}).join('')}${edt&&!live?`<tr class="tdnew" data-s="${sid}"><td></td><td colspan="5">${tdCell('task','',t('tdAddBtn'),'',1)}</td></tr>`:''}</table>`}
  if(tab==='people'){b=`<div class="grid">${(mn.people||[]).map(p=>`<div class="pc"><b>${esc(p.name)}</b> <span class="chip">${esc(p.role)}</span><div style="margin:4px 0">${esc(p.involvement)}</div><div class="mut">${t('todoCnt',p.action_items||0)}</div></div>`).join('')||'<div class="mut">'+t('none')+'</div>'}</div>`+
   ((d.participants||[]).length?`<div class="lbl">${t('seenOnScreen')}</div><div class="seen">${d.participants.map(n=>`<span class="chip">${esc(n)}</span>`).join('')}</div>`:'')}
  }
  if(tab==='transcript'){b=`<input type="text" id="q" placeholder="${t('search')}" oninput="filt()" style="margin-bottom:8px"><div id="tr">${trHtml(cuesFor(d),'')}</div>`}
- if(tab==='video'){b=hasVid(d)?'':d.meta.sample?'<div class="mut">'+t('sampleVideo')+'</div>':d.meta.video_locked?`<div class="vlock"><p>${t('genVideoSub')}</p><button class="pillbtn dark" onclick="genVideo('${d.meta.id}')">${t('genVideo')}</button></div>`:'<div class="mut">'+t('noVideo')+'</div>'}
+ if(tab==='video'){b=hasVid(d)?'':d.meta.sample?'<div class="mut">'+t('sampleVideo')+'</div>':d.meta.video_locked?`<div class="vlock"><p>${t('genVideoSub')}</p><button class="pillbtn dark" onclick="genVideo('${jsa(d.meta.id)}')">${t('genVideo')}</button></div>`:'<div class="mut">'+t('noVideo')+'</div>'}
  const seg='';
  $('tabbar').innerHTML=tabs.map(([k,n])=>`<div class="tab ${tab===k?'sel':''}" onclick="setTab('${k}')">${n}</div>`).join('')+seg+(tab==='video'?'<div id="vidAct"></div>':'');
  if(live)b=genHead(gk)+'<div id="genLive">'+b+'</div>';
@@ -1321,8 +1323,8 @@ function drawExport(d,on){const el=$('vidAct');if(!el)return;const sid=d.meta.id
  if(!on||!clean){el.innerHTML='';return}const x=exportSt[sid],el_=ML===dOrig(d)?'':ML,has=d.files.includes('final.mp4')&&(d.meta.base_lang?d.meta.export_lang===el_:true);
  const err=typeof x==='string'?`<span class="msg err">${esc(t('expFail',x.slice(4)))}</span>`:'';
  el.innerHTML=`<div class="vexp">`+(typeof x==='number'?`<span class="spin"></span><span>${t('expRun',Math.round(x*100))}</span>`
-  :has?`${ICON.okc}<span>${t('expDone')}</span><a onclick="openF('${sid}','export')">${t('expShow')}</a>`
-  :`<button class="pillbtn ghost" onclick="exportVideo('${sid}')">${t('expBtn')}</button>${err}`)+`</div>`}
+  :has?`${ICON.okc}<span>${t('expDone')}</span><a onclick="openF('${jsa(sid)}','export')">${t('expShow')}</a>`
+  :`<button class="pillbtn ghost" onclick="exportVideo('${jsa(sid)}')">${t('expBtn')}</button>${err}`)+`</div>`}
 async function exportVideo(sid){exportSt[sid]=0;if(detail)drawExport(detail,true);const d=detail&&detail.meta.id===sid?detail:null;const r=await api('/api/burn',{session:sid,lang:d&&ML!==dOrig(d)?ML:null});
  if(r.error){exportSt[sid]='err:'+(r.error==='VIDEO_LOCKED'?t('videoLocked'):r.error);if(detail)drawExport(detail,true)}}
 
@@ -1657,7 +1659,7 @@ let MEM=null;   // Settings → Memory: {enabled, facts:[{id,text,t,source}]} (b
 async function loadMem(){try{MEM=await api('/api/memory')}catch(e){MEM=null}drawMem()}
 const drawMem=()=>{if(view==='settings')renderSettings()};
 function memBox(){if(!MEM)return '';const fs=MEM.facts||[];
- return `<div class="sbox ${MEM.enabled?'':'off'}">${fs.length?fs.map(f=>`<div class="memf"><span>${esc(f.text)}</span><button title="${esc(t('askNew'))}" onclick="memDel('${esc(f.id)}')">${ICON.x}</button></div>`).join(''):`<div class="memnone">${t('memEmpty')}</div>`}
+ return `<div class="sbox ${MEM.enabled?'':'off'}">${fs.length?fs.map(f=>`<div class="memf"><span>${esc(f.text)}</span><button title="${esc(t('askNew'))}" onclick="memDel('${jsa(f.id)}')">${ICON.x}</button></div>`).join(''):`<div class="memnone">${t('memEmpty')}</div>`}
   <div class="memfoot"><a onclick="memAddAsk()">${t('memAdd')}</a>${fs.length?`<a onclick="memClear()">${t('memClear')}</a>`:''}</div></div>`}
 async function memToggle(on){MEM=await api('/api/memory',{action:'toggle',on});drawMem()}
 async function memDel(id){MEM=await api('/api/memory',{action:'remove',id});drawMem()}
@@ -1666,7 +1668,7 @@ async function memAddAsk(){const v=prompt(t('memAddPh'));if(!v||!v.trim())return
 const CHAT={};   // meeting id -> {msgs:[{role,content,engine?,actions?,err?,streaming?}], busy}
 // a change the agent made (to-dos, notes, memory), shown as a chip above its answer; to-do/notes chips open the meeting tab
 function actChip(a){const mem=a.kind==='remember'||a.kind==='forget',k={add:'ac_add',done:'ac_done',reopen:'ac_reopen',edit:'ac_edit',delete:'ac_delete',meeting:'ac_meeting2',remember:'ac_remember',forget:'ac_forget'}[a.kind]||'ac_edit';
- const txt=t(k,a.item||''),go=!mem&&a.session&&st.sessions.some(s=>s.id===a.session)?`onclick="actGo('${esc(a.session)}','${a.kind==='meeting'?'minutes':'todo'}')"`:(mem?`onclick="openSettings()"`:'');
+ const txt=t(k,a.item||''),go=!mem&&a.session&&st.sessions.some(s=>s.id===a.session)?`onclick="actGo('${jsa(a.session)}','${a.kind==='meeting'?'minutes':'todo'}')"`:(mem?`onclick="openSettings()"`:'');
  return `<span class="cchip ${mem?'mem':''} ${go?'go':''}" ${go} title="${esc(txt)}">${mem?CICON.mem:ICON.check}<span>${esc(txt)}</span></span>`}
 function actGo(sid,tb){if(sel===sid){setTab(tb);$('res').scrollIntoView({behavior:'smooth',block:'start'})}else pick(sid,tb)}
 let CENG=null,cengLoading=false;   // {engines:[{id,name,local,available}], current}: who answers (backend/chat.py engines())
@@ -1676,7 +1678,7 @@ const engLogo=id=>`<span class="englogo">${id==='clarie'||!AGSVG[id]?'<img src="
 function drawEng(){const b=$('chatEng');if(!b)return;const cur=CENG&&CENG.current;b.style.display=cur?'':'none';if(!cur)return;
  b.innerHTML=engLogo(cur)+`<span>${esc(engName(cur))}</span>`+ICON.chev;
  $('engMenu').innerHTML=`<div class="eh">${t('engHead')}</div>`+CENG.engines.map(e=>{const off=!e.available,sub=e.local?t('engLocal',e.name):t('engClarie');
-  return `<div class="ei ${off?'off':''}" ${off?'':`onclick="setEngine('${e.id}')"`}>${engLogo(e.id)}<div class="tx">${esc(e.name)}<small>${off?(e.local?t('engMissing'):t('engSignIn')):esc(sub)}</small></div>${e.id===cur?`<span class="ck">${ICON.check}</span>`:''}</div>`}).join('')+`<div class="en">${t('engNote')}</div>`;
+  return `<div class="ei ${off?'off':''}" ${off?'':`onclick="setEngine('${jsa(e.id)}')"`}>${engLogo(e.id)}<div class="tx">${esc(e.name)}<small>${off?(e.local?t('engMissing'):t('engSignIn')):esc(sub)}</small></div>${e.id===cur?`<span class="ck">${ICON.check}</span>`:''}</div>`}).join('')+`<div class="en">${t('engNote')}</div>`;
  if(chatSid&&!chatOf(chatSid).msgs.length)drawChatHello();placeEng()}
 function engToggle(e){e.stopPropagation();const w=$('chatEng').parentElement;w.classList.toggle('open');if(!w.classList.contains('open'))return;loadEngines();placeEng()}
 // open the menu below the button when it fits, else above it (the panel sits at the bottom of the window); scroll if neither fits
@@ -1747,7 +1749,7 @@ function chatSeek(ts){const p=ts.split(':').map(Number),s=p.reduce((a,v)=>a*60+v
  if(el){el.scrollIntoView({behavior:'smooth',block:'center'});el.style.background='var(--accbg)';setTimeout(()=>el.style.background='',1600)}}
 function chatMsgHtml(m,i,last){if(m.role==='user')return `<div class="cmsg u">${esc(m.content)}</div>`;
  if(m.err&&m.err.startsWith('AGENT_LOGIN:')){const id=m.err.slice(12),n=engName(id),cmd=id==='codex'?'codex login':'claude auth login',clarie=(CENG&&CENG.engines||[]).some(e=>e.id==='clarie'&&e.available);
-  return `<div class="clogin"><b>${engLogo(id)}${esc(t('loginT',n))}</b><p>${esc(t('loginS',n,cmd))}</p><div class="row"><button class="pillbtn dark" onclick="agentLogin('${id}',this)">${esc(t('loginGo',n))}</button>${clarie?`<button class="pillbtn ghost" onclick="useClarie(${i})">${esc(t('loginAlt'))}</button>`:''}<a onclick="chatRetry(${i})">${t('askRetry')}</a></div>${m.opened?`<div class="ok">${t('loginOpened')}</div>`:''}</div>`}
+  return `<div class="clogin"><b>${engLogo(id)}${esc(t('loginT',n))}</b><p>${esc(t('loginS',n,cmd))}</p><div class="row"><button class="pillbtn dark" onclick="agentLogin('${jsa(id)}',this)">${esc(t('loginGo',n))}</button>${clarie?`<button class="pillbtn ghost" onclick="useClarie(${i})">${esc(t('loginAlt'))}</button>`:''}<a onclick="chatRetry(${i})">${t('askRetry')}</a></div>${m.opened?`<div class="ok">${t('loginOpened')}</div>`:''}</div>`}
  const acts=(m.actions||[]).length?`<div class="cacts">${m.actions.map(actChip).join('')}</div>`:'';
  if(acts&&!m.err)return `<div class="cmsg a${last?' last':''}">${acts}${m.streaming&&!m.content?'<span class="cthink"><i></i><i></i><i></i></span>':md(m.content)}${m.streaming?'':`<div class="cact"><button onclick="chatCopy(this,${i})">${CICON.copy}<span>${t('askCopy')}</span></button>${m.engine?`<span class="by">${esc(engName(m.engine))}</span>`:''}</div>`}</div>`;
  if(m.err){const e=m.err,msg=e==='INSUFFICIENT_CREDITS'?`${t('insufficient')} <a onclick="go('billing')">${t('upgradeNow')}</a>`:e==='NO_CONTENT'?t('askNoContent'):e==='NO_ENGINE'?t('askNoEngine'):e==='BUSY'?t('askBusy'):e==='STOPPED'?(m.content?'':t('askStopped')):esc(t('askFail',errT(e)));
@@ -1824,7 +1826,7 @@ const t_=(...a)=>t(...a);
 // Share meeting: people open it at clarie.card0.app/m/<id>; backend/share.py keeps it in step with its cloud copy.
 const SHARE_ICON='<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.7-3.6 3.4-5.5 6.5-5.5s5.8 1.9 6.5 5.5"/><path d="M17 8v6M14 11h6"/></svg>';
 function shareChip(m){const s=m.share&&m.share.id?m.share:null;
- return `<button class="mchip${s?' on':''}" onclick="openShare('${m.id}')">${SHARE_ICON}${esc(s?(s.people?t('sharedN',s.people):t('sharedNone')):t('shareBtn'))}</button>`}
+ return `<button class="mchip${s?' on':''}" onclick="openShare('${jsa(m.id)}')">${SHARE_ICON}${esc(s?(s.people?t('sharedN',s.people):t('sharedNone')):t('shareBtn'))}</button>`}
 function shareSite(){try{return new URL(st.cloud.site_url||st.cloud.download_url).origin}catch(e){return 'https://clarie.card0.app'}}
 async function openShare(id){
  if(!AUTH.user){shareNote(t('shareSignIn'));openAuth('in');return}
@@ -1863,8 +1865,8 @@ function dueLabel(x){const tk=todayKey(),said=x.due&&x.due!=='未指定'?x.due:'
  const d=pdate(x.due_date+'T12:00:00');
  const s=x.due_date===tk?t('today'):x.due_date===addDays(tk,1)?t('dueTmr'):x.due_date<=addDays(tk,6)?d.toLocaleDateString(LOC[UL],{weekday:'short',month:'numeric',day:'numeric'}):d.toLocaleDateString(LOC[UL],{month:'short',day:'numeric'});
  return `<span title="${esc(said)}">${esc(s)}</span>`}
-function ownerHtml(x){return x.owner_is_me?`<span class="you" title="${esc(t('giveBack'))}" onclick="event.stopPropagation();takeTodo('${x.session}','${x.id}',false)">${t('youChip')}</span>`:esc(unspec(x.owner))}
-const meBtn=x=>x.owner_is_me||x.sample?'':`<button class="mebtn" title="${esc(t('takeIt'))}" onclick="event.stopPropagation();takeTodo('${x.session}','${x.id}',true)">${t('meBtn')}</button>`;
+function ownerHtml(x){return x.owner_is_me?`<span class="you" title="${esc(t('giveBack'))}" onclick="event.stopPropagation();takeTodo('${jsa(x.session)}','${jsa(x.id)}',false)">${t('youChip')}</span>`:esc(unspec(x.owner))}
+const meBtn=x=>x.owner_is_me||x.sample?'':`<button class="mebtn" title="${esc(t('takeIt'))}" onclick="event.stopPropagation();takeTodo('${jsa(x.session)}','${jsa(x.id)}',true)">${t('meBtn')}</button>`;
 // Clarie's rank (today / week / later) places a to-do without a date, and brings one with a later date forward to today
 function bucketOf(x,tk){if(!x.done&&(x.rank==='today'?!(x.due_date<tk):x.rank&&!x.due_date))return x.rank;if(x.status==='stale')return 'old';if(!x.due_date)return 'nodate';if(x.due_date<tk)return x.done?'today':'overdue';if(x.due_date===tk)return 'today';
  return x.due_date<=addDays(tk,(7-pdate(tk+'T12:00:00').getDay())%7)?'week':'later'}
@@ -1885,7 +1887,7 @@ function stay(x){const k=tkey(x);clearTimeout(LEAVING.get(k));LEAVING.delete(k);
 function aiNote(){const by={};todos.forEach(x=>{if(x.closed_by==='ai'&&x.closed_in)(by[x.closed_in]=by[x.closed_in]||[]).push(x)});
  const m=st.sessions.filter(s=>by[s.id]).sort((a,b)=>(b.started||'').localeCompare(a.started||''))[0];
  if(!m||lsGet('tuSeen:'+m.id)||Date.now()-pdate(m.started||'')>7*864e5)return '';
- return `<div class="nudge"><div>${esc(t('tuHome',by[m.id].length,mtitle(m)))}</div><button class="pillbtn ghost" style="height:30px;padding:0 14px" onclick="lsSet('tuSeen:${m.id}','1');pick('${m.id}','todo')">${t('tuReview')}</button><button class="ibtn" title="${esc(t('tuDismiss'))}" onclick="lsSet('tuSeen:${m.id}','1');renderMain()">${ICON.x}</button></div>`}
+ return `<div class="nudge"><div>${esc(t('tuHome',by[m.id].length,mtitle(m)))}</div><button class="pillbtn ghost" style="height:30px;padding:0 14px" onclick="lsSet('tuSeen:${m.id}','1');pick('${jsa(m.id)}','todo')">${t('tuReview')}</button><button class="ibtn" title="${esc(t('tuDismiss'))}" onclick="lsSet('tuSeen:${m.id}','1');renderMain()">${ICON.x}</button></div>`}
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 function dateRows(live){const tk=todayKey(),g={};live.forEach(x=>{const k=bucketOf(x,tk);(g[k]=g[k]||[]).push(x)});
  const weekEnd=addDays(tk,(7-pdate(tk+'T12:00:00').getDay())%7);
@@ -1974,7 +1976,7 @@ function tdRefresh(sid){clearTimeout(TD_REFRESH);TD_REFRESH=setTimeout(()=>tdEdi
 function afterTodo(sid){loadTodos();if(detail&&detail.meta.id===sid)loadDetail(sid);else renderMain()}
 // a to-do that a later meeting closed: why, and which meeting
 function resNote(x){if(!x.done||!x.resolution)return '';const m=st.sessions.find(s=>s.id===x.closed_in);
- return `<div class="rnote"><b>${esc(t('res_'+x.resolution))}</b>${x.closed_by==='ai'&&m?` · <a style="cursor:pointer;text-decoration:underline" onclick="pick('${m.id}','todo')">${esc(t('tuClosedBy',mtitle(m)))}</a>`:''}${x.close_reason?` — ${esc(x.close_reason)}`:''}</div>`}
+ return `<div class="rnote"><b>${esc(t('res_'+x.resolution))}</b>${x.closed_by==='ai'&&m?` · <a style="cursor:pointer;text-decoration:underline" onclick="pick('${jsa(m.id)}','todo')">${esc(t('tuClosedBy',mtitle(m)))}</a>`:''}${x.close_reason?` — ${esc(x.close_reason)}`:''}</div>`}
 const tsSec=v=>{const p=String(v||'').split(':').map(Number);return p.some(isNaN)?0:p.length===3?p[0]*3600+p[1]*60+p[2]:p[0]*60+(p[1]||0)};
 const SYNC_ERR={};
 // "Updates to earlier to-dos" shows only while it has something to say (updates, a check running, an error). Its × hides it until a
@@ -1985,22 +1987,22 @@ function tuShown(d){if(d.meta.sample||d.meta.status!=='done')return false;const 
 function tuClose(sid){const u=(detail&&detail.meta.id===sid&&detail.todo_updates)||{};lsSet(tuSeenKey(sid),String(u.generated||''));if(detail)renderResult(detail)}
 function tuBtn(d){if(d.meta.sample||d.meta.status!=='done'||tuShown(d))return '';const u=d.todo_updates||{};
  const tip=u.generated?t('tuSub',u.checked||0)+((u.updates||[]).some(x=>!x.dismissed)?'':' '+t('tuNone')):t('tuNever');
- return `<button class="pillbtn ghost" style="height:32px" title="${esc(tip)}" onclick="runSync('${d.meta.id}')">${t('tuRun')}</button>`}
+ return `<button class="pillbtn ghost" style="height:32px" title="${esc(tip)}" onclick="runSync('${jsa(d.meta.id)}')">${t('tuRun')}</button>`}
 function tuPanel(d){if(!tuShown(d))return '';const sid=d.meta.id,u=d.todo_updates||{updates:[]},run=!!u.running;
  const all=(u.updates||[]).filter(x=>!x.dismissed),more=all.length>3&&!TU_OPEN[sid],list=more?all.slice(0,3):all;
- const btn=`<button class="pillbtn ghost" style="height:30px;padding:0 14px" ${run?'disabled':''} onclick="runSync('${sid}')">${t(run?'tuRunning':u.generated?'tuRerun':'tuRun')}</button>`;
+ const btn=`<button class="pillbtn ghost" style="height:30px;padding:0 14px" ${run?'disabled':''} onclick="runSync('${jsa(sid)}')">${t(run?'tuRunning':u.generated?'tuRerun':'tuRun')}</button>`;
  const sub=SYNC_ERR[sid]?`<span class="err">${esc(SYNC_ERR[sid].includes('INSUFFICIENT')?t('insufficient'):errT(SYNC_ERR[sid]))}</span>`:u.generated?`<span class="mut">${t('tuSub',u.checked||0)}${all.length?'':' '+t('tuNone')}</span>`:`<span class="mut">${t('tuNever')}</span>`;
  const rows=list.map(x=>{const ch=x.changes||{},chs=[ch.due_date&&t('tuDue',ch.due_date),ch.owner&&t('tuOwner',ch.owner),ch.task&&t('tuTask',ch.task),x.action==='duplicate'&&x.same_as_task&&t('tuSame',x.same_as_task)].filter(Boolean);
   const sug=!x.applied&&!x.undone,tagc=sug?'sug':x.action==='duplicate'?'':x.action;
-  const btns=x.applied?`<button class="pillbtn ghost" onclick="tuAct('${sid}','${x.uid}','undo')">${t('tuUndo')}</button>`
+  const btns=x.applied?`<button class="pillbtn ghost" onclick="tuAct('${jsa(sid)}','${jsa(x.uid)}','undo')">${t('tuUndo')}</button>`
    :x.undone?`<span class="mut" style="font-size:var(--fs-meta)">${t('tuUndone')}</span>`
-   :`<button class="pillbtn dark" onclick="tuAct('${sid}','${x.uid}','apply')">${t('tuApply')}</button><button class="pillbtn ghost" onclick="tuAct('${sid}','${x.uid}','dismiss')">${t('tuDismiss')}</button>`;
+   :`<button class="pillbtn dark" onclick="tuAct('${jsa(sid)}','${jsa(x.uid)}','apply')">${t('tuApply')}</button><button class="pillbtn ghost" onclick="tuAct('${jsa(sid)}','${jsa(x.uid)}','dismiss')">${t('tuDismiss')}</button>`;
   const known=st.sessions.some(s=>s.id===x.sid);
   return `<div class="tur"><span class="tag2 ${tagc}">${sug?t('tuSug')+' · ':''}${t('tu_'+x.action)}</span><div class="tx"><div class="ttl ${x.applied&&x.action!=='update'?'x':''}">${esc(x.task)}</div>
    ${chs.length?`<div class="why">${chs.map(esc).join(' · ')}</div>`:''}<div class="why">${esc(x.reason||'')}</div>
    ${x.evidence?`<div class="ev2">“${esc(x.evidence)}”${x.ts?` <span class="ts" style="cursor:pointer;font-style:normal" onclick="seek(${tsSec(x.ts)})">${esc(x.ts)}</span>`:''}</div>`:''}
-   <div class="why">${t('tuFrom')}: ${known?`<a onclick="pick('${x.sid}','todo')">${esc(x.meeting||x.sid)}</a>`:esc(x.meeting||x.sid)}${x.day?' · '+esc(x.day):''}</div></div><div class="bt">${btns}</div></div>`}).join('');
- return `<div class="tdu"><div class="h"><b>${t('tuHead')}</b><div class="sp"></div>${btn}${run?'':`<button class="ibtn" title="${esc(t('tuClose'))}" onclick="tuClose('${sid}')">${ICON.x}</button>`}</div><div style="margin-top:4px">${sub}</div>${rows}${more?`<div class="evmore" style="padding:10px 0 0" onclick="TU_OPEN['${sid}']=1;renderResult(detail)">${t('moreTodos',all.length-3)}</div>`:''}</div>`}
+   <div class="why">${t('tuFrom')}: ${known?`<a onclick="pick('${jsa(x.sid)}','todo')">${esc(x.meeting||x.sid)}</a>`:esc(x.meeting||x.sid)}${x.day?' · '+esc(x.day):''}</div></div><div class="bt">${btns}</div></div>`}).join('');
+ return `<div class="tdu"><div class="h"><b>${t('tuHead')}</b><div class="sp"></div>${btn}${run?'':`<button class="ibtn" title="${esc(t('tuClose'))}" onclick="tuClose('${jsa(sid)}')">${ICON.x}</button>`}</div><div style="margin-top:4px">${sub}</div>${rows}${more?`<div class="evmore" style="padding:10px 0 0" onclick="TU_OPEN['${jsa(sid)}']=1;renderResult(detail)">${t('moreTodos',all.length-3)}</div>`:''}</div>`}
 const TU_OPEN={};
 async function runSync(sid){delete SYNC_ERR[sid];const r=await api('/api/todo_sync',{session:sid,action:'run'});
  if(r.error){SYNC_ERR[sid]=r.error==='SIGN_IN'?t('signInToRec'):r.error;if(detail)renderResult(detail);return}
@@ -2013,8 +2015,8 @@ async function takeTodo(sid,id,me){const r=await api('/api/todo',{session:sid,id
  if(detail&&detail.meta.id===sid)loadDetail(sid);else renderMain()}
 function todoEv(x){const k=tkey(x),dl=dueLabel(x),od=!x.done&&x.status==='overdue',fol=x.focus==='follow'&&!x.owner_is_me,why=!x.owner_is_me&&x.focus_why?x.focus_why:'',fad=FADING.has(k);
  TDV[x.session+'#'+x.id]={task:x.task,context:x.context,owner:x.owner};
- const nfm=x.sample?'':`<button class="ibtn" title="${esc(t('notForMe'))}" onclick="event.stopPropagation();hideTodo('${x.session}','${x.id}')">${ICON.x}</button>`;
- return `<div class="ev ${x.done?'done':''} ${!x.sample&&x.focus==='none'?'gone':''} ${fad?'leaving':''}" data-k="${esc(k)}"><div class="ind ${od?'od':fol?'fol':''}"></div><div class="body"><div class="tt"><input type="checkbox" ${x.done?'checked':''} onclick="event.stopPropagation()" onchange="tickHome('${x.session}','${x.id}',this.checked)"><span class="pri-${esc(x.priority)} go" title="${esc(x.task+'\n— '+(x.sample?t('sampleTitle'):x.title))}" onclick="pick('${x.session}','todo')">${esc(x.show||x.task)}</span></div>
+ const nfm=x.sample?'':`<button class="ibtn" title="${esc(t('notForMe'))}" onclick="event.stopPropagation();hideTodo('${jsa(x.session)}','${jsa(x.id)}')">${ICON.x}</button>`;
+ return `<div class="ev ${x.done?'done':''} ${!x.sample&&x.focus==='none'?'gone':''} ${fad?'leaving':''}" data-k="${esc(k)}"><div class="ind ${od?'od':fol?'fol':''}"></div><div class="body"><div class="tt"><input type="checkbox" ${x.done?'checked':''} onclick="event.stopPropagation()" onchange="tickHome('${jsa(x.session)}','${jsa(x.id)}',this.checked)"><span class="pri-${esc(x.priority)} go" title="${esc(x.task+'\n— '+(x.sample?t('sampleTitle'):x.title))}" onclick="pick('${jsa(x.session)}','todo')">${esc(x.show||x.task)}</span></div>
  <div class="meta"${why?` title="${esc(why)}"`:''}>${fol?`<span class="fl">${t('fFollow')}</span> · `:''}${ownerHtml(x)}${dl?' · '+dl:''}${meBtn(x)}</div></div>${x.sample?'':`<div class="tools">${nfm}</div>`}</div>`}
 // "Not for me": hidden from the home page for good (the user's own to-do is given back), and Clarie learns from it
 async function hideTodo(sid,id){const x=todos.find(o=>o.session===sid&&o.id===id);if(!x)return;const mine=x.owner_is_me;
@@ -2029,7 +2031,7 @@ function renderHome(){
   :`<div class="actcard" onclick="openPicker()"><div class="aic dark">${ICON.plus}</div><div><b>${t('recMeeting')}</b><small>${t('recMeetingSub')}</small></div></div>`;
  const imp=`<div class="actcard" onclick="openImport()"><div class="aic">${ICON.upload}</div><div><b>${t('import')}</b><small>${t('importSub')}</small></div></div>`;
  const onlySample=st.sessions.length>0&&st.sessions.every(s=>s.sample),smp=st.sessions.find(s=>s.sample);
- const welcome=onlySample?`<div class="card welcome" onclick="pick('${smp.id}')"><div class="aic dark" style="width:40px;height:40px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--dark);color:var(--bg)">${ICON.file}</div><div><b>${t('welcomeT')}</b><small>${t('welcomeS')}</small></div><button class="pillbtn dark go">${t('welcomeGo')}</button></div>`:'';
+ const welcome=onlySample?`<div class="card welcome" onclick="pick('${jsa(smp.id)}')"><div class="aic dark" style="width:40px;height:40px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--dark);color:var(--bg)">${ICON.file}</div><div><b>${t('welcomeT')}</b><small>${t('welcomeS')}</small></div><button class="pillbtn dark go">${t('welcomeGo')}</button></div>`:'';
  let h=`<h1 class="serif">${nm?esc(t('helloName',nm)):t('todayTodos')}</h1>${st.live_sid?`<div class="actions">${rec}</div>`:''}${upcoming()}${welcome}${todoCard()}`;
  // processed meetings grouped by day
  const ss=st.sessions;
@@ -2037,7 +2039,7 @@ function renderHome(){
  else{const g={};ss.forEach(s=>{const k=dkey(s.started)||'—';(g[k]=g[k]||[]).push(s)});
   h+='<div class="mlist">'+Object.keys(g).sort().reverse().map(k=>`<div class="grp"><h4>${esc(dayLabel(k))}</h4>${g[k].map(s=>{
    const src=s.kind==='note'?t('nKind'):(s.window_title||'').split(' — ')[0];const dur=s.duration?Math.max(1,Math.round(s.duration/60))+' '+t('min'):'';
-   return `<div class="mrow" onclick="pick('${s.id}')">${mtile(s)}<div class="info"><div class="tt">${esc(mtitle(s))}${stag(s)}</div><div class="sub2">${esc([dur,src].filter(Boolean).join(' · ')||STT(s.status))}</div></div>
+   return `<div class="mrow" onclick="pick('${jsa(s.id)}')">${mtile(s)}<div class="info"><div class="tt">${esc(mtitle(s))}${stag(s)}</div><div class="sub2">${esc([dur,src].filter(Boolean).join(' · ')||STT(s.status))}</div></div>
    <div class="right">${s.status!=='done'?`<span class="badge b-${s.status}">${STT(s.status)}</span>`:ICON.folder}<span>${esc((s.started||'').slice(11,16))}</span></div></div>`}).join('')}</div>`).join('')+'</div>'}
  $('view').innerHTML=h;$('res').style.display='none'}
 async function removeSample(){if(!await askConfirm(t('sampleRemove'),t('sampleRemoveAsk'),t('sampleRemove')))return;await api('/api/sample',{action:'remove'});go('home');refresh()}
@@ -2227,8 +2229,8 @@ const agDesc=c=>t('ag_'+c.id.replace('-','_'));
 function ago(iso){const d=(Date.now()-new Date(iso))/1000;if(!(d>=0))return '';const rtf=new Intl.RelativeTimeFormat(LOC[UL],{numeric:'auto'});
  for(const [u,s] of [['year',31536e3],['month',2592e3],['week',604800],['day',86400],['hour',3600],['minute',60]])if(d>=s)return rtf.format(-Math.floor(d/s),u);return rtf.format(0,'minute')}
 async function loadAgents(){if(agLoading)return;agLoading=true;try{AG=await api('/api/agents')}catch(e){}agLoading=false;if(view==='connect')renderConnect();if(agOpen)drawAgent()}
-function agRow(c){const r=`<div class="agrow" onclick="openAgent('${c.id}')">${agLogo(c.id)}<div class="tx"><b>${esc(agName(c))}</b><small>${esc(c.connected&&c.last_seen?t('cnUsed',ago(c.last_seen)):agDesc(c))}</small></div>`;
- return r+(c.connected?`<span class="ok" title="${esc(t('cnConnected'))}">${ICON.check}</span>`:`<button class="go" onclick="event.stopPropagation();openAgent('${c.id}')">${t('cnConnect')}</button>`)+'</div>'}
+function agRow(c){const r=`<div class="agrow" onclick="openAgent('${jsa(c.id)}')">${agLogo(c.id)}<div class="tx"><b>${esc(agName(c))}</b><small>${esc(c.connected&&c.last_seen?t('cnUsed',ago(c.last_seen)):agDesc(c))}</small></div>`;
+ return r+(c.connected?`<span class="ok" title="${esc(t('cnConnected'))}">${ICON.check}</span>`:`<button class="go" onclick="event.stopPropagation();openAgent('${jsa(c.id)}')">${t('cnConnect')}</button>`)+'</div>'}
 function orbit(){const sat=(id,x,y)=>`<div class="sat" style="left:${x}%;top:${y}%">${(AGI[id]||AGI.other)()}</div>`;
  return `<div class="orbit" aria-hidden="true"><svg class="rings" viewBox="0 0 300 210"><ellipse cx="150" cy="105" rx="138" ry="86"/><ellipse cx="150" cy="105" rx="86" ry="52" transform="rotate(-12 150 105)"/></svg>
   <div class="hub"><img src="/static/logo.png" alt=""></div>${sat('claude-code',10,44)}${sat('codex',57,6)}${sat('claude-desktop',86,26)}${sat('cursor',92,72)}${sat('gemini',30,92)}${sat('windsurf',68,96)}</div>`}
@@ -2258,11 +2260,11 @@ function drawAgent(){const c=(AG&&AG.clients||[]).find(x=>x.id===agOpen);if(!c)r
  const ex=`<ul class="ex"><li>${t('cnEx1')}</li><li>${t('cnEx2')}</li><li>${t('cnEx3')}</li></ul>`;
  let h=`<div class="agm-h">${agLogo(c.id)}<h2>${esc(c.id==='other'?n:t('cnmTitle',n))}</h2></div>`;
  if(c.connected){h+=S.done?`<div class="okmsg">${ICON.okc}<span>${t(c.restart?'cnmDoneRestart':'cnmDone',esc(n))}${c.after?' '+t('after_'+c.id):''}</span></div>`:`<p class="lead">${t('cnmIsOn',esc(n))}</p>`;h+=ex;
-  h+=`<details><summary>${t('cnmManual')}</summary>${manual()}</details><div class="ft">${c.steps?`<span class="lbl2">${t('cnmRemoveIn',esc(n))}</span>`:`<button class="pillbtn ghost dis" ${S.busy?'disabled':''} onclick="agAction('${c.id}','disconnect')">${t('cnmDisconnect')}</button>`}<span class="sp"></span><button class="pillbtn dark" onclick="closeAgent()">${t('cnmDone2')}</button></div>`}
+  h+=`<details><summary>${t('cnmManual')}</summary>${manual()}</details><div class="ft">${c.steps?`<span class="lbl2">${t('cnmRemoveIn',esc(n))}</span>`:`<button class="pillbtn ghost dis" ${S.busy?'disabled':''} onclick="agAction('${jsa(c.id)}','disconnect')">${t('cnmDisconnect')}</button>`}<span class="sp"></span><button class="pillbtn dark" onclick="closeAgent()">${t('cnmDone2')}</button></div>`}
  else{h+=`<p class="lead">${t('cnmWhat',esc(n))}${AG.access==='rw'?(UL==='en'?' ':'')+t('cnmWhatRw'):''}</p>`;
   if(S.err)h+=`<div class="errmsg">${esc(t('cnmFail',S.err))}</div>`;
   if(c.id==='other'||c.steps)h+=manual()+(c.steps?`<p class="lbl2" style="margin-top:10px">${t('cnmStepsSeen',esc(n))}</p>`:'');
-  else if(c.auto&&c.detected)h+=`<button class="pillbtn dark big" ${S.busy?'disabled':''} onclick="agAction('${c.id}','connect')">${S.busy?`<span class="spin"></span>${t('cnmWorking')}`:t('cnmAuto',esc(n))}</button><details style="margin-top:12px" ${S.err?'open':''}><summary>${t('cnmManual')}</summary>${manual()}</details>`;
+  else if(c.auto&&c.detected)h+=`<button class="pillbtn dark big" ${S.busy?'disabled':''} onclick="agAction('${jsa(c.id)}','connect')">${S.busy?`<span class="spin"></span>${t('cnmWorking')}`:t('cnmAuto',esc(n))}</button><details style="margin-top:12px" ${S.err?'open':''}><summary>${t('cnmManual')}</summary>${manual()}</details>`;
   else h+=`<p>${t('cnmMissing',esc(n))}</p>${manual()}`}
  $('agBody').innerHTML=h}
 async function agAction(id,action){agState[id]={busy:true};drawAgent();let r;try{r=await api('/api/agents',{action,client:id})}catch(e){r={error:String(e)}}
@@ -2291,7 +2293,7 @@ function upcoming(){const c=CAL;if(!c||!c.available||!c.status)return '';
  let evs=(c.events||[]).filter(e=>e.start<=tmr/1000);const today=evs.filter(e=>e.start<=end/1000);if(today.length)evs=today;evs=evs.slice(0,5);
  const hm=ts=>new Date(ts*1000).toLocaleTimeString(LOC[UL],{hour:'2-digit',minute:'2-digit'});
  const rows=evs.map(e=>{const day=e.start>end/1000?t('tomorrow'):'';const who=[e.provider,e.attendees?t('calPeople',e.attendees+1):''].filter(Boolean).join(' · ')||e.calendar;
-  const act=e.armed?`<span class="armed">${ICON.check}${t('calArmed')}</span>`:e.meeting?`<button class="pillbtn ${e.now?'dark':'ghost'}" onclick="calDo({action:'join',id:'${esc(e.id)}'})">${t(e.link?'calJoin':'calArm')}</button>`:'';
+  const act=e.armed?`<span class="armed">${ICON.check}${t('calArmed')}</span>`:e.meeting?`<button class="pillbtn ${e.now?'dark':'ghost'}" onclick="calDo({action:'join',id:'${jsa(e.id)}'})">${t(e.link?'calJoin':'calArm')}</button>`:'';
   return `<div class="uprow ${e.meeting?'':'off'}"><div class="tm">${e.now?`<b class="now">${t('calNow')}</b>`:`<b>${hm(e.start)}</b>`}${day||hm(e.end)}</div><span class="bar" style="${e.color?'background:'+esc(e.color):''}"></span><div class="tx"><b>${esc(e.title)}</b><small>${esc(who)}</small></div>${act}</div>`}).join('');
  return `<div class="upc"><div class="hd">${t('calUp')}</div>${rows||`<div class="upempty">${t('calNone')}</div>`}</div>`}
 

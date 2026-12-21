@@ -86,6 +86,15 @@ def is_me(owner, keys=None):
 def new_id(): return "t" + secrets.token_hex(3)
 
 
+ID_RE = re.compile(r"[A-Za-z0-9_\-]{1,40}")
+
+
+def valid_id(tid):
+    """A to-do id is a short token (Clarie makes "t" + 6 hex). Ids also come from the shared copy of a meeting, where other
+    people's clients choose them, and they end up in the dashboard's markup, so anything else is refused."""
+    return isinstance(tid, str) and bool(ID_RE.fullmatch(tid))
+
+
 def _read(sid):
     try: return json.load(open(os.path.join(core.sdir(sid), "todos.json"), encoding="utf-8")) or []
     except Exception: return []
@@ -94,13 +103,13 @@ def _read(sid):
 def load(sid):
     """The meeting's to-dos, each with an id (missing ones are given one and saved)."""
     items = _read(sid)
-    if items and not all(isinstance(t, dict) and t.get("id") for t in items):
+    if items and not all(isinstance(t, dict) and valid_id(t.get("id")) for t in items):
         with core.data_lock():
-            items = _read(sid)
-            if not all(t.get("id") for t in items):
+            items = [t for t in _read(sid) if isinstance(t, dict)]
+            if not all(valid_id(t.get("id")) for t in items):
                 taken = {t.get("id") for t in items}
                 for t in items:
-                    if not t.get("id"):
+                    if not valid_id(t.get("id")):          # missing (older to-dos), or not an id Clarie would make: a fresh one
                         while (i := new_id()) in taken: pass
                         t["id"] = i; taken.add(i)
                 core.write_json(os.path.join(core.sdir(sid), "todos.json"), items)
@@ -231,6 +240,7 @@ def delete(sid, key):
 
 def upsert(sid, tid, fields):
     """Write a to-do as the shared copy of its meeting has it (share.py): change the one with this id, or add it."""
+    if not valid_id(tid): raise ValueError(f"invalid to-do id {tid!r}")
     fields = {k: v for k, v in fields.items() if k != "id"}
     load(sid)
     with core.data_lock():

@@ -189,7 +189,10 @@ def sync(sid):
 
 def _sync_todos(sid, s, b):
     mid, synced = s["id"], s.setdefault("todos", {})
-    cloud = {t["id"]: t for t in b.get("todos") or []}
+    cloud = {}
+    for t in b.get("todos") or []:
+        if isinstance(t, dict) and TD.valid_id(t.get("id")): cloud[t["id"]] = t
+        else: core.log("share: skipped a to-do with an invalid id", sid, repr((t or {}).get("id") if isinstance(t, dict) else t)[:60])
     local = {t["id"]: t for t in TD.load(sid) if t.get("id")}
     changed = False
 

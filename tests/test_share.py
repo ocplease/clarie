@@ -168,6 +168,25 @@ def test_snapshot():
     assert s["docs"]["en"].startswith("## Summary") and s["minutes"]["en"]["summary"] == ["Ship 2.0"]
 
 
+def test_ids_from_the_web_must_be_ids():
+    """Other people's clients pick the ids of the to-dos they add, and ids end up in the dashboard's markup: one that isn't a
+    plain token is never written here."""
+    setup(); C.__init__()
+    share.publish(SID); share.sync(SID)
+    evil = "x');alert(document.domain);('"
+    C.web_todo(evil, task="Click me", done=False)
+    C.web_todo("tweb002", task="Fine", done=False)
+    share.sync(SID)
+    ids = [t["id"] for t in TD.load(SID)]
+    assert evil not in ids and "tweb002" in ids, ids
+    try: TD.upsert(SID, evil, {"task": "x"}); raise AssertionError("upsert took an invalid id")
+    except ValueError: pass
+    # a to-do that already has such an id (written before this check) gets a fresh one when read
+    items = json.load(open(os.path.join(core.sdir(SID), "todos.json")))
+    items[0]["id"] = evil; core.write_json(os.path.join(core.sdir(SID), "todos.json"), items)
+    assert all(TD.valid_id(t["id"]) for t in TD.load(SID))
+
+
 if __name__ == "__main__":
-    test_snapshot(); test_share_and_sync_both_ways()
+    test_snapshot(); test_share_and_sync_both_ways(); test_ids_from_the_web_must_be_ids()
     print("share tests passed")
