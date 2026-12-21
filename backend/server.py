@@ -103,8 +103,8 @@ def on_live(sid, ev):
             core.update_meta(sid, status="recorded", duration=ev.get("duration"))
             auto_follow_up(sid)
         else:
-            core.update_meta(sid, status="error", error="没有录到画面(窗口被最小化,或未授予屏幕录制权限)。")
-            broadcast({"ev": "error", "session": sid, "msg": "没有录到画面,请检查屏幕录制权限并保持窗口可见"})
+            core.update_meta(sid, status="error", error="E_NO_VIDEO")
+            broadcast({"ev": "error", "session": sid, "msg": "E_NO_VIDEO"})
         DET.notify_recording_changed()
 
 
@@ -125,8 +125,8 @@ def live_watch(proc, sid):
             m = core.read_meta(sid) or {}
             if m.get("status") in ("recording", "paused"):
                 has = os.path.exists(os.path.join(core.sdir(sid), "raw.mp4"))
-                core.update_meta(sid, status="interrupted" if has else "error", error="实时进程意外退出,详见 live.log")
-                broadcast({"ev": "error", "session": sid, "msg": "录制意外中断,请重新开始录制"})
+                core.update_meta(sid, status="interrupted" if has else "error", error="E_LIVE_CRASHED")
+                broadcast({"ev": "error", "session": sid, "msg": "E_LIVE_CRASHED"})
 
 
 def live_asr_choice(asked=None):
@@ -145,7 +145,7 @@ def start_live(window_id, window_title, title, mic, overlay, lang="auto", target
     asr = live_asr_choice(asr)
     finish_paused()
     with lock:
-        if S["live_proc"]: raise RuntimeError("已有一个录制在进行中")
+        if S["live_proc"]: raise RuntimeError("E_ALREADY_RECORDING")
         if target in core.TARGETS: core.save_settings(target_lang=target)      # remembered as the default for the next meeting
         sid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         os.makedirs(core.sdir(sid), exist_ok=True)
@@ -172,14 +172,14 @@ PAUSE_FINISH = 30 * 60     # a meeting left paused this long is finished and fol
 def pause_live():
     """The stop square: stop capturing but keep the meeting open, so Resume continues it (see live.py)."""
     with lock: p = S["live_proc"]
-    if not p: raise RuntimeError("当前没有录制")
+    if not p: raise RuntimeError("E_NOT_RECORDING")
     if S.get("paused_at"): return
     core.send_ctl(p, "pause")
 
 
 def resume_live():
     with lock: p, sid = S["live_proc"], S["live_sid"]
-    if not p or not S.get("paused_at"): raise RuntimeError("当前没有暂停的录制")
+    if not p or not S.get("paused_at"): raise RuntimeError("E_NOT_PAUSED")
     core.send_ctl(p, "resume")
     S["live_status"] = "resuming"; broadcast({"ev": "status", "session": sid, "msg": "resuming"})
 
@@ -224,7 +224,7 @@ def stop_live():
     """Finish the meeting: the recording is saved and followed up (minutes, to-dos...)."""
     with lock:
         p = S["live_proc"]
-    if not p: raise RuntimeError("当前没有录制")
+    if not p: raise RuntimeError("E_NOT_RECORDING")
     S["paused_at"] = None
     S["stopping"] = S["live_sid"]       # live_sid stays set until live.py has saved the recording (live_done)
     core.send_ctl(p, "stop")
@@ -303,8 +303,8 @@ def post_worker():
         pump(p, sid, on_post)
         m = core.read_meta(sid) or {}
         if m.get("status") not in ("done",):
-            if m.get("status") != "error": core.update_meta(sid, status="error", error="后处理异常结束(见 post.log)")
-            broadcast({"ev": "error", "session": sid, "msg": (core.read_meta(sid) or {}).get("error", "处理失败")})
+            if m.get("status") != "error": core.update_meta(sid, status="error", error="E_POST_CRASHED")
+            broadcast({"ev": "error", "session": sid, "msg": (core.read_meta(sid) or {}).get("error", "E_POST_FAILED")})
         broadcast({"ev": "session_updated", "session": sid})
         with lock: S["post_sid"] = None
         if m.get("status") == "done" and (m.get("share") or {}).get("id"):     # shared: send the new transcript and minutes up
@@ -607,7 +607,7 @@ class H(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError): pass
         except Exception as e:
             core.log("request failed", p, repr(e))
-            try: self.send_json({"error": "出错了,请稍后重试"}, 500)
+            try: self.send_json({"error": "E_GENERIC"}, 500)
             except Exception: pass
 
     def do_POST(self):
@@ -640,7 +640,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"session": sid})
             if p == "/api/live_translate":    # switch live translation on/off while recording (live.py checks it for every new line)
                 sid = S["live_sid"]
-                if not sid: return self.send_json({"error": "当前没有录制"}, 400)
+                if not sid: return self.send_json({"error": "E_NOT_RECORDING"}, 400)
                 core.update_meta(sid, live_translate=bool(b.get("on")))
                 broadcast({"ev": "live_translate", "session": sid, "on": bool(b.get("on"))}); return self.send_json({"ok": True, "on": bool(b.get("on"))})
             if p == "/api/stop": stop_live(); return self.send_json({"ok": True})
@@ -651,13 +651,13 @@ class H(http.server.BaseHTTPRequestHandler):
                 else: sample.ensure(force=True)
                 return self.send_json({"ok": True})
             if p in ("/api/reprocess", "/api/burn") and (core.read_meta(b.get("session")) or {}).get("sample"):
-                return self.send_json({"error": "示例会议没有录制文件,无法处理 / The sample meeting has no recording to process."}, 400)
+                return self.send_json({"error": "E_SAMPLE_NO_RECORDING"}, 400)
             if p == "/api/reprocess":
                 sid = b["session"]; m = core.read_meta(sid) or {}
                 sd = core.sdir(sid); raw = os.path.join(sd, "raw.mp4")
                 # best source first: the imported file, the recording, its subtitle-free copy, and last the subtitled video
                 src = next((f for f in (m.get("source"), raw, os.path.join(sd, "clean.mp4"), os.path.join(sd, "final.mp4")) if f and os.path.exists(f)), None)
-                if not src: return self.send_json({"error": "没有可处理的录制文件"}, 400)
+                if not src: return self.send_json({"error": "E_NO_SOURCE"}, 400)
                 if src == raw: src = None
                 # Follow up: lang "orig" (or none) = the meeting's own language only; a language code = also translate into it
                 lang = b.get("lang") if b.get("lang") in core.MINUTES_LANGS else None
@@ -666,7 +666,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 sid, lang = b.get("session"), b.get("lang"); m = core.read_meta(sid) or {}
                 if lang not in core.MINUTES_LANGS: return self.send_json({"error": "bad language"}, 400)
                 if m.get("status") != "done": return self.send_json({"error": "BUSY"}, 409)
-                if m.get("sample"): return self.send_json({"error": "示例会议无法添加语言 / The sample meeting can't add languages."}, 400)
+                if m.get("sample"): return self.send_json({"error": "E_SAMPLE_NO_LANG"}, 400)
                 if not core.work_engine(): return self.send_json({"error": "SIGN_IN"}, 401)
                 core.update_meta(sid, status="processing", error="", stages={}); S["post_q"].put((sid, None, "--add-lang", lang))
                 broadcast({"ev": "session_updated", "session": sid}); return self.send_json({"ok": True})
@@ -674,7 +674,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 sid = b["session"]; sd = core.sdir(sid); m = core.read_meta(sid) or {}
                 if not os.path.exists(os.path.join(sd, "cues.json")): return self.send_json({"error": "no subtitles yet"}, 400)
                 src = next((f for f in (os.path.join(sd, "clean.mp4"), os.path.join(sd, "raw.mp4"), m.get("source")) if f and os.path.exists(f)), None)
-                if not src: return self.send_json({"error": "原始录制已不存在,无法导出 / The original recording is gone."}, 400)
+                if not src: return self.send_json({"error": "E_SOURCE_GONE"}, 400)
                 if sid in S["export"]: return self.send_json({"ok": True})
                 lang = b.get("lang") if b.get("lang") in core.MINUTES_LANGS else None
                 S["export"][sid] = 0.0; S["post_q"].put((sid, src, "--burn-only", *(["--lang", lang] if lang else [])))
@@ -707,7 +707,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"ui_lang": b["lang"]})
             if p == "/api/import":
                 path = os.path.expanduser(b["path"])
-                if not os.path.exists(path): return self.send_json({"error": "文件不存在"}, 400)
+                if not os.path.exists(path): return self.send_json({"error": "E_FILE_NOT_FOUND"}, 400)
                 if b.get("target") in core.TARGETS: core.save_settings(target_lang=b["target"])
                 sid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S"); os.makedirs(core.sdir(sid), exist_ok=True)
                 core.update_meta(sid, id=sid, started=datetime.datetime.now().isoformat(timespec="seconds"), title=os.path.basename(path),
@@ -946,7 +946,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_json({"error": "not found"}, 404)
         except Exception as e:
             core.log("request failed", p, repr(e))
-            self.send_json({"error": str(e) if isinstance(e, ValueError) else "出错了,请稍后重试"}, 400)
+            self.send_json({"error": str(e) if isinstance(e, (ValueError, RuntimeError)) and re.fullmatch(r"[A-Z][A-Z0-9_]+", str(e)) else "E_GENERIC"}, 400)
 
     def chat(self, b):
         """Ask Clarie about a meeting, answered by the user's own agent (Claude Code, Codex) or Clarie's model (chat.engine()).

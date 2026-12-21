@@ -118,7 +118,7 @@ if args.add_lang:      # ---------------------------------------------- add a la
     stage("refine", 0.02, core.lang_name(L))
     try:
         rows = json.load(open(J("cues.json"), encoding="utf-8")); base_mn = json.load(open(J("minutes.json"), encoding="utf-8"))
-    except Exception: fail("这场会议还没有跟进结果 / This meeting hasn't been followed up yet.")
+    except Exception: fail("E_NOT_FOLLOWED_UP")
     BASE = META0.get("base_lang") or "zh"                       # older meetings wrote their first minutes in Chinese
     ORIG = META0.get("orig_lang") or core.orig_lang(rows, META0.get("lang") or BASE)
     free = core.free_lang(L, ORIG)
@@ -138,14 +138,14 @@ if args.add_lang:      # ---------------------------------------------- add a la
     if L != BASE: mt.start()
     if L != ORIG:          # subtitles: the original language needs no translation
         tr = translate_cues(rows, L, lambda f: stage("refine", 0.05 + 0.9 * f, core.lang_name(L)))
-        if rows and not any(tr): fail("翻译失败,请稍后重试 / Translation failed, please try again.")
+        if rows and not any(tr): fail("E_TRANSLATE_FAILED")
         core.write_json(J(f"cues.{L}.json"), tr)
     stage("minutes", 0.1, core.lang_name(L))
     if L == BASE: mn_l = base_mn
     else:
         mt.join()
         if isinstance(mres.get("err"), core.CreditError): fail("INSUFFICIENT_CREDITS")
-        if "mn" not in mres: log("minutes translation failed", mres.get("err")); fail("翻译纪要失败,请稍后重试 / Couldn't translate the minutes, please try again.")
+        if "mn" not in mres: log("minutes translation failed", mres.get("err")); fail("E_MINUTES_TRANSLATE_FAILED")
         mn_l = mres["mn"]
         core.write_json(J(f"minutes.{L}.json"), mn_l)
     if not free:
@@ -166,7 +166,7 @@ if args.add_lang:      # ---------------------------------------------- add a la
     emit(ev="done", session=SID, title=META0.get("title", "")); sys.exit(0)
 
 
-if not os.path.exists(SRC): log("recording not found:", SRC); fail("找不到录制文件,请重新导入或录制。")
+if not os.path.exists(SRC): log("recording not found:", SRC); fail("E_NO_RECORDING_FILE")
 
 
 def live_rows():
@@ -201,7 +201,7 @@ H = c.streams.video[0].codec_context.height if has_video else 0
 dur = float(c.duration / 1e6) if c.duration else 0.0
 c.close()
 core.update_meta(SID, no_audio=n_aud == 0)      # the app hides "Follow up" for these: running it again can't help
-if n_aud == 0: fail("录制文件里没有声音,请检查后重新导入或录制。")
+if n_aud == 0: fail("E_NO_AUDIO")
 cmd = [FF, "-v", "error", "-i", SRC]
 if n_aud >= 2: cmd += ["-filter_complex", "[0:a:0][0:a:1]amix=inputs=2:duration=longest:normalize=0[a]", "-map", "[a]"]
 cmd += ["-ac", "1", "-ar", "16000", "-f", "f32le", "-"]
@@ -381,16 +381,16 @@ if args.burn_only:      # "Export with subtitles": a copy with burned-in subtitl
 # ------------------------------------------------------------------ 1b. fail fast if the LLM is unusable
 # (Clarie's model, or the user's own agent when it does the work: core.work_engine; not signed in to it is reported as such)
 if not core.work_engine():
-    fail("请先登录(左下角),然后点「重新处理」")
+    fail("E_SIGN_IN_REPROCESS")
 log("AI work by:", core.work_engine())
 try:
     core.llm("Reply with OK.", "ping", model=core.POST_MODEL, max_tokens=8, effort="low", retries=1)
 except localagent.AgentLogin as e:
     fail(str(e))
 except core.CreditError:
-    fail("INSUFFICIENT_CREDITS: 额度不足,请在「升级」里选择 Pro / Max 方案后点「重新处理」。录制/导入的文件已保留。")
+    fail("INSUFFICIENT_CREDITS")
 except core.AuthExpired as e:
-    fail(str(e) + ",然后点「重新处理」。录制/导入的文件已保留。")
+    fail("E_LOGIN_EXPIRED_KEPT")
 except Exception as e:
     log("model check failed:", e)
     fail("NET_MODEL_KEPT")       # NET_* code words: the dashboard words them in the user's language (errT)
@@ -498,7 +498,7 @@ if ENGINE == "apple":      # macOS built-in recognizer transcribes the whole rec
     p.wait()
     try: os.remove(wav)
     except Exception: pass
-    if err and not rows: log("speech recognition failed:", err); fail("语音识别失败,请稍后点「重新处理」。录制/导入的文件已保留。")
+    if err and not rows: log("speech recognition failed:", err); fail("E_ASR_FAILED")
     segs = []
 # Whisper prompt = the previous segment's text (same as live). A "Names and terms: ..." prompt made Whisper answer
 # "Names and terms." or nothing for whole 10 s segments: on a 65 s test meeting 30 s of speech vanished from the video.
@@ -512,7 +512,7 @@ for k, (a, b) in enumerate(segs):
     if k % 10 == 0: stage("asr", k / max(1, len(segs)), "%d/%d utterances" % (k, len(segs)))
 core.write_json(os.path.join(SD, "raw_cues.json"), rows)
 stage("asr", 1.0, "%d subtitles" % len(rows))
-if not rows: fail("没有识别到语音(未扣额度)。如果会议不是英语,请在导入/录制时选择会议语言后点「重新处理」。" if ENGINE == "apple" else "没有识别到语音(未扣额度)。请确认录制文件里有人说话后点「重新处理」。")
+if not rows: fail("E_NO_SPEECH_LANG" if ENGINE == "apple" else "E_NO_SPEECH")
 VOICE = my_voice()
 tag_speakers(rows, VOICE)
 ORIG = core.orig_lang(rows, (core.read_meta(SID) or {}).get("lang") or "en"); BASE = ORIG
@@ -523,14 +523,14 @@ try:
     ch = core.charge_meeting(SID, dur / 60.0)
     if ch: core.update_meta(SID, credits_charged=(core.read_meta(SID) or {}).get("credits_charged", 0) + (ch.get("charged") or 0)); emit(ev="credits", **ch)
 except core.AuthExpired as e:
-    fail(str(e) + ",然后点「重新处理」。录制/导入的文件已保留。")
+    fail("E_LOGIN_EXPIRED_KEPT")
 except core.CreditError:
-    fail("INSUFFICIENT_CREDITS: 本次会议需要 %d 额度,当前额度不足。请在「升级」里选择 Pro / Max 方案后点「重新处理」。" % core.meeting_cost(dur / 60.0))
+    fail("INSUFFICIENT_CREDITS")
 except Exception as e:
     log("credit check failed:", e)
     fail("NET_CREDITS_KEPT")
 
-if not core.work_engine(): fail("请先登录(左下角),然后点「重新处理」")
+if not core.work_engine(): fail("E_SIGN_IN_REPROCESS")
 ME = TD.profile()
 
 # ------------------------------------------------------------------ 2c. who is in the meeting and who spoke: screenshots of the meeting window

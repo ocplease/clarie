@@ -516,7 +516,7 @@ class CreditError(RuntimeError):
     pass
 
 
-LOGIN_EXPIRED = "登录已过期,请在左下角重新登录"
+LOGIN_EXPIRED = "E_LOGIN_EXPIRED"          # a code word, like the ones below: the dashboard words it (errT)
 # What users see when the model can't be reached. Never pass on the raw error: it names the provider, model, hosts and
 # keys behind Clarie's cloud. The real error goes to the log. It is a code word: the dashboard shows it in the user's
 # language (errT in web/index.html), like the other NET_* codes post.py fails with.

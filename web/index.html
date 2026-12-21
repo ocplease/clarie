@@ -960,11 +960,13 @@ let UL=localStorage.getItem('ui')||'zh', ML='zh';   // ML: minutes language of t
 const t=(k,...a)=>{let s=(I18N[UL]&&I18N[UL][k])??I18N.zh[k]??k;a.forEach((v,i)=>s=s.replace('{'+i+'}',v));return s};
 // Backend error codes (core.user_error, post.py fail) in the reader's language. Meetings that failed before the codes
 // still hold the old Chinese sentence, so those are matched back to their code too.
-Object.assign(I18N.zh,{e_NET_MODEL:'网络问题,暂时无法连接模型,请稍后重试',e_NET_MODEL_KEPT:'网络问题,暂时无法连接模型。录制/导入的文件已保留,请稍后点「重新处理」。',e_NET_CREDITS_KEPT:'网络问题,暂时无法校验额度。录制/导入的文件已保留,请稍后点「重新处理」。',e_NET_TRANSLATE_KEPT:'字幕翻译失败:网络问题,暂时无法连接模型。文件已保留,请稍后点「重新处理」。',e_NET_MINUTES_KEPT:'生成会议纪要失败:网络问题,暂时无法连接模型。文件已保留,请稍后点「重新处理」。'});
-Object.assign(I18N.en,{e_NET_MODEL:'Network problem: can’t reach the model right now. Please try again later.',e_NET_MODEL_KEPT:'Network problem: can’t reach the model right now. Your recording or imported file is kept. Click “Reprocess” later.',e_NET_CREDITS_KEPT:'Network problem: can’t check your credits right now. Your recording or imported file is kept. Click “Reprocess” later.',e_NET_TRANSLATE_KEPT:'Subtitle translation failed: can’t reach the model right now. The file is kept. Click “Reprocess” later.',e_NET_MINUTES_KEPT:'Couldn’t write the meeting notes: can’t reach the model right now. The file is kept. Click “Reprocess” later.'});
-Object.assign(I18N.ja,{e_NET_MODEL:'ネットワークの問題で、モデルに接続できません。しばらくしてからもう一度お試しください。',e_NET_MODEL_KEPT:'ネットワークの問題で、モデルに接続できません。録音/インポートしたファイルは保存されています。しばらくしてから「再処理」を押してください。',e_NET_CREDITS_KEPT:'ネットワークの問題で、クレジットを確認できません。録音/インポートしたファイルは保存されています。しばらくしてから「再処理」を押してください。',e_NET_TRANSLATE_KEPT:'字幕の翻訳に失敗しました:モデルに接続できません。ファイルは保存されています。しばらくしてから「再処理」を押してください。',e_NET_MINUTES_KEPT:'議事録を作成できませんでした:モデルに接続できません。ファイルは保存されています。しばらくしてから「再処理」を押してください。'});
-const ERR_OLD=Object.entries(I18N.zh).filter(([k])=>k.startsWith('e_NET_')).sort((a,b)=>b[1].length-a[1].length);
-const errT=e=>{e=String(e||'');ERR_OLD.forEach(([k,v])=>e=e.split(v).join(k.slice(2)));return e.replace(/\b(?:NET|AGENT)_[A-Z_]+\b/g,c=>I18N.zh['e_'+c]?t('e_'+c):c)};
+Object.assign(I18N.zh,{e_NET_MODEL:'网络问题,暂时无法连接模型,请稍后重试',e_NET_MODEL_KEPT:'网络问题,暂时无法连接模型。录制/导入的文件已保留,请稍后点「重新处理」。',e_NET_CREDITS_KEPT:'网络问题,暂时无法校验额度。录制/导入的文件已保留,请稍后点「重新处理」。',e_NET_TRANSLATE_KEPT:'字幕翻译失败:网络问题,暂时无法连接模型。文件已保留,请稍后点「重新处理」。',e_NET_MINUTES_KEPT:'生成会议纪要失败:网络问题,暂时无法连接模型。文件已保留,请稍后点「重新处理」。',e_E_NOT_FOLLOWED_UP:'这场会议还没有跟进结果',e_E_TRANSLATE_FAILED:'翻译失败,请稍后重试',e_E_MINUTES_TRANSLATE_FAILED:'翻译纪要失败,请稍后重试',e_E_NO_RECORDING_FILE:'找不到录制文件,请重新导入或录制。',e_E_NO_AUDIO:'录制文件里没有声音,请检查后重新导入或录制。',e_E_SIGN_IN_REPROCESS:'请先登录(左下角),然后点「重新处理」',e_E_LOGIN_EXPIRED:'登录已过期,请在左下角重新登录',e_E_LOGIN_EXPIRED_KEPT:'登录已过期,请在左下角重新登录,然后点「重新处理」。录制/导入的文件已保留。',e_E_ASR_FAILED:'语音识别失败,请稍后点「重新处理」。录制/导入的文件已保留。',e_E_NO_SPEECH_LANG:'没有识别到语音(未扣额度)。如果会议不是英语,请在导入/录制时选择会议语言后点「重新处理」。',e_E_NO_SPEECH:'没有识别到语音(未扣额度)。请确认录制文件里有人说话后点「重新处理」。',e_E_NO_VIDEO:'没有录到画面(窗口被最小化,或未授予屏幕录制权限)。',e_E_LIVE_CRASHED:'实时进程意外退出,详见 live.log',e_E_POST_CRASHED:'后处理异常结束(见 post.log)',e_E_POST_FAILED:'处理失败',e_E_ALREADY_RECORDING:'已有一个录制在进行中',e_E_NOT_RECORDING:'当前没有录制',e_E_NOT_PAUSED:'当前没有暂停的录制',e_E_GENERIC:'出错了,请稍后重试',e_E_SAMPLE_NO_RECORDING:'示例会议没有录制文件,无法处理',e_E_SAMPLE_NO_LANG:'示例会议无法添加语言',e_E_NO_SOURCE:'没有可处理的录制文件',e_E_SOURCE_GONE:'原始录制已不存在,无法导出',e_E_FILE_NOT_FOUND:'文件不存在',e_E_UPD_BAD_MANIFEST:'更新信息无效',e_E_UPD_NOT_DOWNLOADING:'不是正在下载的更新',e_E_UPD_SIZE:'文件大小不对',e_E_UPD_CHECKSUM:'下载的文件校验失败',e_E_UPD_LATEST:'已是最新版本',e_E_UPD_BUSY:'正在录制或处理会议,完成后再更新',e_E_UPD_BUSY_RESTART:'正在录制或处理会议,完成后再重启',e_E_UPD_SCAN_HELD:'网络安全检查一直没有放行更新文件',e_E_UPD_OFFLINE:'网络一直连不上',e_E_UPD_NETWORK:'网络问题',e_E_UPD_FAILED:'更新失败',e_E_UPD_HTTP:'服务器返回错误',e_E_UPD_BAD_PACKAGE:'更新包内容无效',e_E_UPD_MISMATCH:'更新包与当前版本不匹配',e_E_UPD_SIGNATURE:'新版本签名校验失败',e_E_UPD_NOTHING:'没有待安装的更新',e_E_UPD_LAUNCH:'无法启动更新程序。请从官网下载安装包更新。',e_E_UPD_NOT_RUN:'更新程序没有运行',e_E_UPD_INSTALLER_EXIT:'安装程序退出码',e_E_UPD_INCOMPLETE:'安装没有完成'});
+Object.assign(I18N.en,{e_NET_MODEL:'Network problem: can’t reach the model right now. Please try again later.',e_NET_MODEL_KEPT:'Network problem: can’t reach the model right now. Your recording or imported file is kept. Click “Reprocess” later.',e_NET_CREDITS_KEPT:'Network problem: can’t check your credits right now. Your recording or imported file is kept. Click “Reprocess” later.',e_NET_TRANSLATE_KEPT:'Subtitle translation failed: can’t reach the model right now. The file is kept. Click “Reprocess” later.',e_NET_MINUTES_KEPT:'Couldn’t write the meeting notes: can’t reach the model right now. The file is kept. Click “Reprocess” later.',e_E_NOT_FOLLOWED_UP:'This meeting hasn\'t been followed up yet.',e_E_TRANSLATE_FAILED:'Translation failed. Please try again.',e_E_MINUTES_TRANSLATE_FAILED:'Couldn\'t translate the minutes. Please try again.',e_E_NO_RECORDING_FILE:'The recording file can\'t be found. Import or record it again.',e_E_NO_AUDIO:'The recording has no sound. Check it, then import or record again.',e_E_SIGN_IN_REPROCESS:'Sign in first (bottom left), then click “Reprocess”.',e_E_LOGIN_EXPIRED:'Your sign-in has expired. Sign in again at the bottom left.',e_E_LOGIN_EXPIRED_KEPT:'Your sign-in has expired. Sign in again at the bottom left, then click “Reprocess”. Your recording or imported file is kept.',e_E_ASR_FAILED:'Speech recognition failed. Click “Reprocess” later. Your recording or imported file is kept.',e_E_NO_SPEECH_LANG:'No speech was recognized (no credits used). If the meeting isn\'t in English, pick its language when importing or recording, then click “Reprocess”.',e_E_NO_SPEECH:'No speech was recognized (no credits used). Make sure someone speaks in the recording, then click “Reprocess”.',e_E_NO_VIDEO:'No picture was recorded (the window was minimized, or screen recording permission is missing).',e_E_LIVE_CRASHED:'Recording stopped unexpectedly (details in live.log). Please start recording again.',e_E_POST_CRASHED:'Processing ended unexpectedly (details in post.log).',e_E_POST_FAILED:'Processing failed.',e_E_ALREADY_RECORDING:'A recording is already in progress.',e_E_NOT_RECORDING:'Nothing is being recorded.',e_E_NOT_PAUSED:'No recording is paused.',e_E_GENERIC:'Something went wrong. Please try again.',e_E_SAMPLE_NO_RECORDING:'The sample meeting has no recording to process.',e_E_SAMPLE_NO_LANG:'The sample meeting can\'t add languages.',e_E_NO_SOURCE:'There\'s no recording to process.',e_E_SOURCE_GONE:'The original recording is gone, so it can\'t be exported.',e_E_FILE_NOT_FOUND:'The file doesn\'t exist.',e_E_UPD_BAD_MANIFEST:'The update information is invalid.',e_E_UPD_NOT_DOWNLOADING:'That isn\'t the update being downloaded.',e_E_UPD_SIZE:'The file size is wrong.',e_E_UPD_CHECKSUM:'The downloaded file failed its check. Please try again.',e_E_UPD_LATEST:'You\'re on the latest version.',e_E_UPD_BUSY:'A meeting is being recorded or processed. Update when it\'s done.',e_E_UPD_BUSY_RESTART:'A meeting is being recorded or processed. Restart when it\'s done.',e_E_UPD_SCAN_HELD:'Your network\'s security scan never released the update file',e_E_UPD_OFFLINE:'The network couldn\'t be reached',e_E_UPD_NETWORK:'Network problem',e_E_UPD_FAILED:'Update failed. Click to retry',e_E_UPD_HTTP:'The server returned an error',e_E_UPD_BAD_PACKAGE:'The update package is invalid.',e_E_UPD_MISMATCH:'The update package doesn\'t match this version.',e_E_UPD_SIGNATURE:'The new version\'s signature check failed',e_E_UPD_NOTHING:'There\'s no update waiting to be installed.',e_E_UPD_LAUNCH:'The updater couldn\'t start. Download the installer from the website to update.',e_E_UPD_NOT_RUN:'The updater didn\'t run',e_E_UPD_INSTALLER_EXIT:'Installer exit code',e_E_UPD_INCOMPLETE:'The installation didn\'t finish'});
+Object.assign(I18N.ja,{e_NET_MODEL:'ネットワークの問題で、モデルに接続できません。しばらくしてからもう一度お試しください。',e_NET_MODEL_KEPT:'ネットワークの問題で、モデルに接続できません。録音/インポートしたファイルは保存されています。しばらくしてから「再処理」を押してください。',e_NET_CREDITS_KEPT:'ネットワークの問題で、クレジットを確認できません。録音/インポートしたファイルは保存されています。しばらくしてから「再処理」を押してください。',e_NET_TRANSLATE_KEPT:'字幕の翻訳に失敗しました:モデルに接続できません。ファイルは保存されています。しばらくしてから「再処理」を押してください。',e_NET_MINUTES_KEPT:'議事録を作成できませんでした:モデルに接続できません。ファイルは保存されています。しばらくしてから「再処理」を押してください。',e_E_NOT_FOLLOWED_UP:'この会議はまだフォローアップされていません。',e_E_TRANSLATE_FAILED:'翻訳に失敗しました。もう一度お試しください。',e_E_MINUTES_TRANSLATE_FAILED:'議事録を翻訳できませんでした。もう一度お試しください。',e_E_NO_RECORDING_FILE:'録画ファイルが見つかりません。もう一度インポートするか録画してください。',e_E_NO_AUDIO:'録画に音声がありません。確認してから、もう一度インポートするか録画してください。',e_E_SIGN_IN_REPROCESS:'まずサインイン(左下)してから「再処理」を押してください。',e_E_LOGIN_EXPIRED:'サインインの有効期限が切れました。左下からもう一度サインインしてください。',e_E_LOGIN_EXPIRED_KEPT:'サインインの有効期限が切れました。左下からもう一度サインインしてから「再処理」を押してください。録音/インポートしたファイルは保存されています。',e_E_ASR_FAILED:'音声認識に失敗しました。しばらくしてから「再処理」を押してください。録音/インポートしたファイルは保存されています。',e_E_NO_SPEECH_LANG:'音声を認識できませんでした(クレジットは使われていません)。英語以外の会議なら、インポート/録画時に会議の言語を選んでから「再処理」を押してください。',e_E_NO_SPEECH:'音声を認識できませんでした(クレジットは使われていません)。録画に話し声が入っているか確認してから「再処理」を押してください。',e_E_NO_VIDEO:'映像が録画されませんでした(ウィンドウが最小化されていたか、画面収録の許可がありません)。',e_E_LIVE_CRASHED:'録画が予期せず停止しました(詳細は live.log)。もう一度録画を開始してください。',e_E_POST_CRASHED:'処理が予期せず終了しました(詳細は post.log)。',e_E_POST_FAILED:'処理に失敗しました。',e_E_ALREADY_RECORDING:'すでに録画中です。',e_E_NOT_RECORDING:'録画していません。',e_E_NOT_PAUSED:'一時停止中の録画はありません。',e_E_GENERIC:'エラーが発生しました。もう一度お試しください。',e_E_SAMPLE_NO_RECORDING:'サンプル会議には処理できる録画がありません。',e_E_SAMPLE_NO_LANG:'サンプル会議には言語を追加できません。',e_E_NO_SOURCE:'処理できる録画がありません。',e_E_SOURCE_GONE:'元の録画がないため書き出せません。',e_E_FILE_NOT_FOUND:'ファイルが存在しません。',e_E_UPD_BAD_MANIFEST:'アップデート情報が無効です。',e_E_UPD_NOT_DOWNLOADING:'ダウンロード中のアップデートではありません。',e_E_UPD_SIZE:'ファイルサイズが正しくありません。',e_E_UPD_CHECKSUM:'ダウンロードしたファイルの検証に失敗しました。もう一度お試しください。',e_E_UPD_LATEST:'最新バージョンです。',e_E_UPD_BUSY:'会議を録画中または処理中です。終わってからアップデートしてください。',e_E_UPD_BUSY_RESTART:'会議を録画中または処理中です。終わってから再起動してください。',e_E_UPD_SCAN_HELD:'ネットワークのセキュリティ検査がアップデートファイルを通しませんでした',e_E_UPD_OFFLINE:'ネットワークに接続できませんでした',e_E_UPD_NETWORK:'ネットワークの問題',e_E_UPD_FAILED:'アップデートに失敗しました。クリックして再試行',e_E_UPD_HTTP:'サーバーがエラーを返しました',e_E_UPD_BAD_PACKAGE:'アップデートパッケージが無効です。',e_E_UPD_MISMATCH:'アップデートパッケージがこのバージョンと一致しません。',e_E_UPD_SIGNATURE:'新しいバージョンの署名検証に失敗しました',e_E_UPD_NOTHING:'インストール待ちのアップデートはありません。',e_E_UPD_LAUNCH:'アップデーターを起動できませんでした。Web サイトからインストーラーをダウンロードして更新してください。',e_E_UPD_NOT_RUN:'アップデーターが実行されませんでした',e_E_UPD_INSTALLER_EXIT:'インストーラーの終了コード',e_E_UPD_INCOMPLETE:'インストールが完了しませんでした'});
+// the backend reports failures as code words (NET_*, AGENT_*, E_*); meetings that failed with an older version keep the Chinese
+// text in meta.json: it is mapped back to its code first, so it reads in the interface language too
+const ERR_OLD=Object.entries(I18N.zh).filter(([k])=>k.startsWith('e_NET_')||k.startsWith('e_E_')).sort((a,b)=>b[1].length-a[1].length);
+const errT=e=>{e=String(e||'');ERR_OLD.forEach(([k,v])=>e=e.split(v).join(k.slice(2)));return e.replace(/\b(?:NET|AGENT|E)_[A-Z0-9_]+\b/g,c=>I18N.zh['e_'+c]?t('e_'+c):c)};
 const LANGS=[['zh','中'],['en','EN'],['ja','日']];
 function applyI18n(){document.documentElement.lang=UL;document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
  document.querySelectorAll('[data-i18n-ph]').forEach(e=>e.placeholder=t(e.dataset.i18nPh));
@@ -1027,7 +1029,7 @@ function renderList(){const ss=st.sessions;$('meetCnt').textContent=ss.length||'
 async function delMeeting(id){const m=st.sessions.find(s=>s.id===id);if(!m)return;if(m.sample)return removeSample();
  if(['recording','starting','stopping','processing'].includes(m.status))return alert(t('delBusy'));
  if(!await askConfirm(t('delTitle'),t('delBody',m.title||m.window_title||id),t('delete')))return;
- const r=await api('/api/delete',{session:id});if(r.error)return alert(r.error==='BUSY'?t('delBusy'):r.error);
+ const r=await api('/api/delete',{session:id});if(r.error)return alert(r.error==='BUSY'?t('delBusy'):errT(r.error));
  dropVideo(id);delete mlSel[id];if(sel===id){view='home';sel=null;detail=null;localStorage.setItem('view','home')}await refresh()}
 function pick(id,tb){if(noteTimer)saveNote($('noteTx').dataset.key);fuOpen=false;view='meeting';localStorage.setItem('view','meeting');sel=id;detail=null;tab=tb||((vids[id]&&!vids[id].paused)?'video':'minutes');render();loadDetail(id);$('main').scrollTop=0}
 const procOpen={};
@@ -1075,7 +1077,7 @@ async function pickFu(sid,l){fuOpen=false;const m=st.sessions.find(s=>s.id===sid
  const cost=st.translation_cost||10;
  if(!mlFree(d,l)&&paidAI()&&!await askConfirm(t('mlTitle',mlName(l)),t('mlBody',cost,PROFILE?.credits??'—'),t('mlOk',cost)))return renderMain();
  requireAuth(async()=>{mlSel[sid]=l;m.status='processing';m.stages={};m.error='';renderMain();
-  const r=await api('/api/add_lang',{session:sid,lang:l});if(r.error)alert(r.error==='SIGN_IN'?t('signInToRec'):r.error);refresh(true)})}
+  const r=await api('/api/add_lang',{session:sid,lang:l});if(r.error)alert(r.error==='SIGN_IN'?t('signInToRec'):errT(r.error));refresh(true)})}
 function regenFu(sid){fuOpen=false;renderMain();const d=detail;askConfirm(t('reprocess'),t('reprocessAsk'),t('reprocess')).then(ok=>ok&&followUp(sid,d&&ML!==dOrig(d)?ML:null))}
 function fuErr(m){const bad=['error','interrupted'].includes(m.status),e=(m.error||'');if(!bad&&!e)return '';
  const msg=e.includes('INSUFFICIENT_CREDITS')?`${t('insufficient')} <a onclick="go('billing')">${t('upgradeNow')}</a>`:e==='SIGN_IN'?esc(t('signInToRec')):esc(errT(e)||STT(m.status));
@@ -1177,7 +1179,7 @@ function renderTop(){const el=$('topAct');if(!el)return;
   <div class="mi" onclick="closeQn();openImport()">${ICON.upload}<div><b>${t('import')}</b><small>${t('importSub')}</small></div></div></div></div>`}
 function closeQn(){$('qnMenu')?.classList.remove('on')}
 document.addEventListener('click',e=>{if(!e.target.closest('#qn'))closeQn()});
-async function newNote(){const r=await api('/api/note',{action:'create'});if(r.error)return alert(r.error);
+async function newNote(){const r=await api('/api/note',{action:'create'});if(r.error)return alert(errT(r.error));
  const s=await api('/api/state');st=s;pick(r.session,'minutes');setTimeout(()=>$('noteTitle')?.focus(),250)}
 function noteHead(m,title){const d=detail&&detail.meta.id===m.id?detail:null,k=dkey(m.started);
  const mn=d&&d.minutes?minutesFor(d):{},ppl=(mn.people||[]).map(p=>p.name).filter(Boolean);
@@ -1377,9 +1379,9 @@ const trHtml=(cs,q)=>{let prev='';return (cs||[]).filter(c=>!q||(c.orig+(c.zh||'
 function filt(){$('tr').innerHTML=trHtml(cuesFor(detail),$('q').value.toLowerCase())}
 function seek(s){if(hasVid(detail)){setTab('video');const v=vids[detail.meta.id];if(v){v.currentTime=s;v.play()}}}
 async function tick(sid,i,v){await api('/api/todo',{session:sid,id:detail.todos[i].id,index:i,done:v});detail.todos[i].done=v;const x=todos.find(o=>o.session===sid&&o.id===detail.todos[i].id);if(x)x.done=v;renderResult(detail)}
-async function genVideo(sid){const r=await api('/api/burn',{session:sid});if(r.error)return alert(r.error);const m=st.sessions.find(s=>s.id===sid);if(m){m.status='processing'}detail=null;renderMain();refresh(true)}
+async function genVideo(sid){const r=await api('/api/burn',{session:sid});if(r.error)return alert(errT(r.error));const m=st.sessions.find(s=>s.id===sid);if(m){m.status='processing'}detail=null;renderMain();refresh(true)}
 const openF=(sid,what)=>api('/api/open',{session:sid,what});
-const reprocess=async(sid,lang)=>{dropVideo(sid);localStorage.removeItem('pos:'+sid);const m=st.sessions.find(s=>s.id===sid);if(m){m.status='processing';m.stages={};m.error=''}detail=null;renderList();renderMain();const r=await api('/api/reprocess',{session:sid,lang:lang||'orig'});if(r.error)alert(r.error==='SIGN_IN'?t('signInToRec'):r.error);refresh(true)};
+const reprocess=async(sid,lang)=>{dropVideo(sid);localStorage.removeItem('pos:'+sid);const m=st.sessions.find(s=>s.id===sid);if(m){m.status='processing';m.stages={};m.error=''}detail=null;renderList();renderMain();const r=await api('/api/reprocess',{session:sid,lang:lang||'orig'});if(r.error)alert(r.error==='SIGN_IN'?t('signInToRec'):errT(r.error));refresh(true)};
 function openPicker(){requireAuth(openPicker_)}
 function syncTrans(){$('ptgtRow').style.display=$('ptrans').checked?'':'none'}
 // live subtitles (server.py live_asr_choice): cloud = Clarie's cloud recognition relay (every plan, 15 credits an hour of speech),
@@ -1406,14 +1408,14 @@ async function openScreenPerm(b){b.disabled=true;await api('/api/perms',{action:
   const p=await api('/api/perms');if(p.screen==='granted'){clearInterval(winPoll);$('winsCard').innerHTML=`<p>${t('permOnRestart')}</p>${relaunchBtn()}`}},1500)}
 function selWin(i){winSel=wins[i];$('goBtn').disabled=false;drawWins()}
 async function startRec(){const w=winSel;const r=await api('/api/start',{window_id:w.id,bundle:w.bundle,window_title:w.app+' — '+(w.title||''),title:'',mic:$('pmic').checked,overlay:true,lang:'auto',target:$('ptgt').value,translate:$('ptrans').checked,asr:ASR_PICK});st.live_asr=ASR_PICK;localStorage.setItem('liveMic',$('pmic').checked?'1':'0');localStorage.setItem('liveTrans',$('ptrans').checked?'1':'0');if(!r.error)st.target_lang=$('ptgt').value;
- if(r.error)return alert(r.error);close_('mPick');partial='';sel=r.session;view='meeting';await refresh(true)}
+ if(r.error)return alert(errT(r.error));close_('mPick');partial='';sel=r.session;view='meeting';await refresh(true)}
 // The stop square pauses: nothing is recorded, but the meeting stays open and Resume continues it. "Follow up" (or the
 // "Meeting ended?" bar, starting another recording, or 30 minutes paused) finishes it and writes the minutes.
-async function recCall(path,b){if(b)b.disabled=true;const r=await api(path,{});if(r.error)alert(r.error);setTimeout(()=>{if(b)b.disabled=false},2000)}
+async function recCall(path,b){if(b)b.disabled=true;const r=await api(path,{});if(r.error)alert(errT(r.error));setTimeout(()=>{if(b)b.disabled=false},2000)}
 const pauseRec=b=>recCall('/api/pause',b),resumeRec=b=>recCall('/api/resume',b),finishRec=b=>recCall('/api/stop',b);
 async function browse(){const b=$('brBtn');b.disabled=true;b.textContent=t('choosing');const r=await api('/api/pick',{});b.disabled=false;b.textContent=t('browse');if(r.path)$('impPath').value=r.path}
 function openImport(){requireAuth(()=>{fillLang();$('mImp').classList.add('on')})}
-async function doImport(){const r=await api('/api/import',{path:$('impPath').value.trim(),lang:$('ilang').value,target:$('itgt').value});localStorage.setItem('mlang',$('ilang').value);if(r.error)return alert(r.error);st.target_lang=$('itgt').value;close_('mImp');sel=r.session;view='meeting';refresh(true)}
+async function doImport(){const r=await api('/api/import',{path:$('impPath').value.trim(),lang:$('ilang').value,target:$('itgt').value});localStorage.setItem('mlang',$('ilang').value);if(r.error)return alert(errT(r.error));st.target_lang=$('itgt').value;close_('mImp');sel=r.session;view='meeting';refresh(true)}
 async function checkLLM(){if(!st.llm){llmOk=true;llmErr='';return renderHeader()}const r=await api('/api/llm_test');llmOk=!!r.ok||r.error==='INSUFFICIENT_CREDITS';llmErr=r.ok?'':(r.error||'');renderHeader()}
 function openSettings(focusName){go('settings');if(focusName)setTimeout(()=>$('pfName')?.focus(),60)}
 // Settings > You. Signed in with a name on the account and no name set yet: that name is saved as theirs. (Settings used to show it
@@ -1479,11 +1481,11 @@ function renderSettings(){$('res').style.display='none';if(!setLoaded)loadSettin
 // Settings → Version: which build this is, and what the last update check found (or why it failed)
 function verRow(){const u=st.update||{};if(!u.enabled)return srow('update',t('verRow'),t('verDev'),'');
  const at=u.tried?new Date(u.tried*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'';
- const sub='build '+u.current+(u.failed?' · '+t('updFailed',u.failed):u.state==='ready'&&u.kind?' · '+t('verReady',u.latest):u.wait&&(u.state==='waiting'||u.state==='downloading')?' · '+t(u.wait.reason==='busy'?'updHoldBusy':u.wait.reason==='scan'?'updHoldScan':'updHoldNet'):u.kind?' · '+t('verNew',u.latest):u.check_error?' · '+t('verErr',u.check_error):at?' · '+t('verOk',at):'');
+ const sub='build '+u.current+(u.failed?' · '+t('updFailed',errT(u.failed)):u.state==='ready'&&u.kind?' · '+t('verReady',u.latest):u.wait&&(u.state==='waiting'||u.state==='downloading')?' · '+t(u.wait.reason==='busy'?'updHoldBusy':u.wait.reason==='scan'?'updHoldScan':'updHoldNet'):u.kind?' · '+t('verNew',u.latest):u.check_error?' · '+t('verErr',u.check_error):at?' · '+t('verOk',at):'');
  return srow('update',t('verRow'),sub,`<button class="pillbtn" onclick="verCheck(this)">${t('verCheck')}</button>`)}
 async function verCheck(b){b.disabled=true;const u=await api('/api/update?check').catch(()=>null);if(u&&!u.error){webChk=0;webChkP=null;onUpdate(u);await webChkP}updChecked=Date.now();if(view==='settings')renderSettings()}
 async function setAccessS(k){const r=await api('/api/agents',{action:'access',access:k});if(!r.error)AG=r;renderSettings()}
-async function setTarget(v){const r=await api('/api/target',{target:v});if(r.error)return alert(r.error);st.target_lang=r.target_lang;if(view==='settings')renderSettings()}
+async function setTarget(v){const r=await api('/api/target',{target:v});if(r.error)return alert(errT(r.error));st.target_lang=r.target_lang;if(view==='settings')renderSettings()}
 function fillLang(){const v=localStorage.getItem('mlang')||'auto',o=[['auto',t('langAuto')],['en','English'],['zh','中文'],['ja','日本語']];
  document.querySelectorAll('.mlang').forEach(sl=>{sl.innerHTML=o.map(([k,n])=>`<option value="${k}" ${k===v?'selected':''}>${n}</option>`).join('')});
  document.querySelectorAll('.tgtsel').forEach(sl=>sl.innerHTML=tgtOpts(st.target_lang))}
@@ -1664,7 +1666,7 @@ function memBox(){if(!MEM)return '';const fs=MEM.facts||[];
 async function memToggle(on){MEM=await api('/api/memory',{action:'toggle',on});drawMem()}
 async function memDel(id){MEM=await api('/api/memory',{action:'remove',id});drawMem()}
 async function memClear(){if(!await askConfirm(t('memClear'),t('memClearAsk'),t('memClear')))return;MEM=await api('/api/memory',{action:'clear'});drawMem()}
-async function memAddAsk(){const v=prompt(t('memAddPh'));if(!v||!v.trim())return;const r=await api('/api/memory',{action:'add',text:v});if(r.error)return alert(r.error);MEM=r;drawMem()}
+async function memAddAsk(){const v=prompt(t('memAddPh'));if(!v||!v.trim())return;const r=await api('/api/memory',{action:'add',text:v});if(r.error)return alert(errT(r.error));MEM=r;drawMem()}
 const CHAT={};   // meeting id -> {msgs:[{role,content,engine?,actions?,err?,streaming?}], busy}
 // a change the agent made (to-dos, notes, memory), shown as a chip above its answer; to-do/notes chips open the meeting tab
 function actChip(a){const mem=a.kind==='remember'||a.kind==='forget',k={add:'ac_add',done:'ac_done',reopen:'ac_reopen',edit:'ac_edit',delete:'ac_delete',meeting:'ac_meeting2',remember:'ac_remember',forget:'ac_forget'}[a.kind]||'ac_edit';
@@ -1686,8 +1688,8 @@ function placeEng(){const w=$('chatEng').parentElement,m=$('engMenu'),r=$('chatE
  w.classList.remove('up');m.style.setProperty('--mh','none');const need=m.scrollHeight,below=innerHeight-r.bottom-16,above=r.top-16;
  const up=need>below&&above>below;w.classList.toggle('up',up);m.style.setProperty('--mh',Math.max(160,Math.min(need,up?above:below))+'px')}
 document.addEventListener('click',e=>{const w=$('chatEng')&&$('chatEng').parentElement;if(w&&!w.contains(e.target))w.classList.remove('open')});
-async function setWork(id){const r=await api('/api/work_engine',{engine:id});if(r.error)return alert(r.error);CENG=r;st.work=r.work;if(view==='settings')renderSettings()}
-async function setEngine(id){$('chatEng').parentElement.classList.remove('open');const r=await api('/api/chat_engine',{engine:id});if(r.error)return alert(r.error);CENG=r;drawEng();if(view==='settings')renderSettings()}
+async function setWork(id){const r=await api('/api/work_engine',{engine:id});if(r.error)return alert(errT(r.error));CENG=r;st.work=r.work;if(view==='settings')renderSettings()}
+async function setEngine(id){$('chatEng').parentElement.classList.remove('open');const r=await api('/api/chat_engine',{engine:id});if(r.error)return alert(errT(r.error));CENG=r;drawEng();if(view==='settings')renderSettings()}
 window.addEventListener('focus',()=>{if(chatOpen)loadEngines()});   // e.g. back after installing Claude Code
 let chatOpen=false, chatSid=null, chatRaf=0, chatStick=true;
 const chatOf=sid=>CHAT[sid]=CHAT[sid]||{msgs:[],busy:false};
@@ -1775,12 +1777,12 @@ function chatScrolled(){const el=$('chatM');const away=el.scrollHeight-el.scroll
 const chatRedraw=()=>{if(!chatRaf)chatRaf=requestAnimationFrame(drawChat)};
 async function chatCopy(b,i){const m=chatOf(chatSid).msgs[i];if(!m)return;try{await navigator.clipboard.writeText(m.content)}catch(e){const a=document.createElement('textarea');a.value=m.content;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove()}
  const s=b.querySelector('span');s.textContent=t('askCopied');setTimeout(()=>s.textContent=t('askCopy'),1500)}
-async function agentLogin(id,b){b.disabled=true;const r=await api('/api/agent_login',{engine:id});b.disabled=false;if(r.error)return alert(r.error);
+async function agentLogin(id,b){b.disabled=true;const r=await api('/api/agent_login',{engine:id});b.disabled=false;if(r.error)return alert(errT(r.error));
  const m=chatOf(chatSid).msgs.find(x=>x.err==='AGENT_LOGIN:'+id);if(m)m.opened=true;drawChat()}
 async function useClarie(i){await setEngine('clarie');chatRetry(i)}
 function chatRetry(i){const c=chatOf(chatSid);if(c.busy)return;const q=c.msgs[i-1];if(!q||q.role!=='user')return;c.msgs.splice(i-1,2);askSend(q.content)}
 async function chatClear(){const sid=chatSid;if(!sid||chatOf(sid).busy)return;if(!await askConfirm(t('askNew'),t('askClearAsk'),t('askNew')))return;
- const r=await api('/api/chat',{session:sid,action:'clear'});if(r.error)return alert(r.error);chatOf(sid).msgs=[];drawChat()}
+ const r=await api('/api/chat',{session:sid,action:'clear'});if(r.error)return alert(errT(r.error));chatOf(sid).msgs=[];drawChat()}
 async function askSend(text){const sid=dockKey();if(!sid)return;const c=chatOf(sid);const inp=$('askIn'),typed=text==null;text=String(typed?inp.value:text).trim();if(!text)return;
  if(c.busy){inp.focus();return}
  if(!CENG)await loadEngines();
@@ -1934,7 +1936,7 @@ async function openAbout(nameFirst){if(!FOCUS)await loadFocus();const F=FOCUS||{
  $('mAbout').classList.add('on');setTimeout(()=>$(nameFirst||!$('abName').value?'abName':'abFocus').focus(),30)}
 async function saveAbout(){const b={action:'save',role:AB_ROLE,focus:$('abFocus').value.trim()},name=$('abName').value.trim();
  if(name!==((st.profile&&st.profile.name)||''))b.name=name;
- const r=await api('/api/focus',b);if(r.error)return alert(r.error);FOCUS=r;if('name' in b&&st.profile)st.profile.name=name;close_('mAbout');
+ const r=await api('/api/focus',b);if(r.error)return alert(errT(r.error));FOCUS=r;if('name' in b&&st.profile)st.profile.name=name;close_('mAbout');
  loadTodos();if(view==='settings')renderSettings()}
 async function confirmFocus(){const r=await api('/api/focus',{action:'confirm'});if(!r.error)FOCUS=r;renderMain()}
 async function setRole(v){const r=await api('/api/focus',{action:'save',role:v});if(!r.error)FOCUS=r;loadTodos()}
@@ -2007,9 +2009,9 @@ const TU_OPEN={};
 async function runSync(sid){delete SYNC_ERR[sid];const r=await api('/api/todo_sync',{session:sid,action:'run'});
  if(r.error){SYNC_ERR[sid]=r.error==='SIGN_IN'?t('signInToRec'):r.error;if(detail)renderResult(detail);return}
  if(detail&&detail.meta.id===sid){detail.todo_updates=Object.assign({updates:[]},detail.todo_updates,{running:true});renderResult(detail)}}
-async function tuAct(sid,uid,a){const r=await api('/api/todo_sync',{session:sid,uid,action:a});if(r.error)return alert(r.error==='GONE'?t('tuGone'):r.error);
+async function tuAct(sid,uid,a){const r=await api('/api/todo_sync',{session:sid,uid,action:a});if(r.error)return alert(r.error==='GONE'?t('tuGone'):errT(r.error));
  loadTodos();if(detail&&detail.meta.id===sid)loadDetail(sid)}
-async function takeTodo(sid,id,me){const r=await api('/api/todo',{session:sid,id,owner:me?'me':''});if(r.error)return alert(r.error);
+async function takeTodo(sid,id,me){const r=await api('/api/todo',{session:sid,id,owner:me?'me':''});if(r.error)return alert(errT(r.error));
  const x=todos.find(o=>o.session===sid&&o.id===id);if(x){x.owner=r.todo.owner;x.owner_is_me=r.todo.owner_is_me;x.focus=me?'mine':'none';if(me)x.focus_why=''}
  if(x&&!me&&view==='home'){leave(x,150);return}
  if(detail&&detail.meta.id===sid)loadDetail(sid);else renderMain()}
@@ -2020,7 +2022,7 @@ function todoEv(x){const k=tkey(x),dl=dueLabel(x),od=!x.done&&x.status==='overdu
  <div class="meta"${why?` title="${esc(why)}"`:''}>${fol?`<span class="fl">${t('fFollow')}</span> · `:''}${ownerHtml(x)}${dl?' · '+dl:''}${meBtn(x)}</div></div>${x.sample?'':`<div class="tools">${nfm}</div>`}</div>`}
 // "Not for me": hidden from the home page for good (the user's own to-do is given back), and Clarie learns from it
 async function hideTodo(sid,id){const x=todos.find(o=>o.session===sid&&o.id===id);if(!x)return;const mine=x.owner_is_me;
- const r=await api(mine?'/api/todo':'/api/focus',mine?{session:sid,id,owner:''}:{action:'hide',session:sid,id}).catch(()=>({error:t('netErr')}));if(r.error)return alert(r.error);
+ const r=await api(mine?'/api/todo':'/api/focus',mine?{session:sid,id,owner:''}:{action:'hide',session:sid,id}).catch(()=>({error:t('netErr')}));if(r.error)return alert(errT(r.error));
  if(mine){x.owner=null;x.owner_is_me=false}x.focus='none';x.focus_why='';leave(x,150);const el=document.querySelector(`.ev[data-k="${tkey(x)}"]`);if(el)el.classList.add('gone')}
 function renderHome(){
  const nm=AUTH.user&&(AUTH.user.user_metadata?.full_name||AUTH.user.user_metadata?.name||'').split(' ')[0];
@@ -2093,13 +2095,13 @@ function updBtn(){const u=st.update;if(!u||!u.enabled||!canAppUpdate())return'';
   return `<button class="updbtn busy" title="${t('updBusyTip')}"><span class="updring" style="--p:${p}"></span>${u.state==='installing'?t('updWorking'):p+'%'}</button>`}
  if(u.state==='ready')return `<button class="updbtn" title="${t('updRestartTip')}" onclick="applyUpdate()"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>${t('updRestart')}</button>`;
  if(!u.kind)return'';
- if(u.state==='error'||(u.failed&&u.state==='idle'))return `<button class="updbtn err" title="${esc(u.failed&&u.state==='idle'?t('updFailed',u.failed):(u.error||t('netErr')))}" onclick="startUpdate()"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>${t('updRetry')}</button>`;
+ if(u.state==='error'||(u.failed&&u.state==='idle'))return `<button class="updbtn err" title="${esc(u.failed&&u.state==='idle'?t('updFailed',errT(u.failed)):(errT(u.error)||t('netErr')))}" onclick="startUpdate()"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>${t('updRetry')}</button>`;
  return `<button class="updbtn" title="${esc(t('updTip')+(u.latest?' (build '+u.latest+')':'')+(((u.notes||{})[UL]||(u.notes||{}).en)?'\n'+t('updNotes',(u.notes||{})[UL]||u.notes.en):''))}" onclick="startUpdate()"><svg viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>${t('updAvail')}</button>`}
 async function startUpdate(){const u=st.update;if(!u||!u.kind)return;   // click = update right away, no confirmation
  if(u.manual){if(u.download_page)api('/api/open_url',{url:u.download_page});return}
  const r=await api('/api/update',{action:'install'});
- if(r.error)return alert(r.error);st.update=r;renderAccount()}
-async function applyUpdate(){const r=await api('/api/update',{action:'apply'});if(r.error)return alert(r.error);webkit.messageHandlers.update.postMessage(r.reload?'reload':'quit')}
+ if(r.error)return alert(errT(r.error));st.update=r;renderAccount()}
+async function applyUpdate(){const r=await api('/api/update',{action:'apply'});if(r.error)return alert(errT(r.error));webkit.messageHandlers.update.postMessage(r.reload?'reload':'quit')}
 // Closing the window keeps Clarie running (menu bar / tray), often for days: look for an update whenever it comes forward
 let updChecked=Date.now();
 function updCheck(){if(Date.now()-updChecked<15*60e3||!canAppUpdate())return;updChecked=Date.now();api('/api/update?check').then(u=>{if(u&&!u.error)onUpdate(u)}).catch(()=>{})}
