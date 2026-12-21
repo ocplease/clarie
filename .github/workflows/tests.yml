@@ -1,0 +1,74 @@
+# Unit tests (tests/test_*.py) on Linux, and a macOS build: ./build.sh (venv, Swift helpers, dev Clarie.app) plus the same tests
+# against the venv build.sh made. No signing, notarizing or publishing here, and no secrets: those stay with package.sh / publish.sh
+# on a Mac. Nothing is uploaded as an artifact (the storage quota is shared with the Windows builds and has filled up before).
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests-linux:
+    name: unit-tests-linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+
+      # the packages build.sh puts in the Mac venv (mlx-whisper only runs on Apple silicon), plus pytest
+      - name: Python 3.12 and the backend's packages
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python anthropic av imageio-ffmpeg truststore numpy pytest
+
+      - name: pytest tests/
+        run: .venv/bin/python -m pytest -v tests
+
+  macos-build:
+    name: macos-build
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          uname -m
+          xcrun swiftc --version
+
+      # build.sh ends with an ad-hoc `codesign` of Clarie.app; a no-op codesign first on PATH leaves signing out of CI without
+      # changing build.sh (it is part of the app's shell fingerprint in package.sh)
+      - name: ./build.sh (without codesign)
+        run: |
+          mkdir -p "$RUNNER_TEMP/nosign"
+          printf '#!/bin/sh\necho "codesign skipped in CI: $*"\n' > "$RUNNER_TEMP/nosign/codesign"
+          chmod +x "$RUNNER_TEMP/nosign/codesign"
+          PATH="$RUNNER_TEMP/nosign:$PATH" ./build.sh
+
+      - name: Check the build output
+        run: |
+          for f in bin/capture bin/overlay bin/asr bin/perms bin/detect Clarie.app/Contents/MacOS/Clarie Clarie.app/Contents/Info.plist; do
+            [ -s "$f" ] || { echo "::error::missing after build.sh: $f"; exit 1; }
+          done
+          ls Clarie.app/Contents/Resources
+          plutil -lint Clarie.app/Contents/Info.plist
+          file bin/* Clarie.app/Contents/MacOS/Clarie
+
+      - name: pytest tests/ (in the venv build.sh made)
+        run: |
+          uv pip install --python .venv/bin/python pytest
+          .venv/bin/python -m pytest -v tests
