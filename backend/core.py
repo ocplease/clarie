@@ -660,17 +660,8 @@ def _http_get(url, headers, timeout=20):
         log("GET failed", url, e); return None
 
 
-def cloud_plan():
-    """The signed-in user's plan (free / pro / max), or None when not signed in / unreachable."""
-    if not (auth() or {}).get("access_token"): return None
-    r = _http_get(CLOUD["supabase_url"] + "/rest/v1/mp_profiles?select=plan", _cloud_headers())
-    return r[0].get("plan") if isinstance(r, list) and r else None
 
 
-def video_allowed():
-    """The bilingual subtitled video is on every plan, Free included: it is burned locally with ffmpeg and costs no credits.
-    Kept as the single switch in case a plan ever needs to be limited again."""
-    return True
 
 
 def meeting_cost(minutes):
@@ -690,7 +681,17 @@ _client = None
 _lock = threading.Lock()
 
 
+_has_anthropic = None
+
+
 def _claude_mode():
+    """A Claude key or Bedrock-compatible gateway (developer setup). The app doesn't bundle the anthropic package: without it a
+    key left in the environment (or in the Keychain from an old version) is ignored and Clarie uses its other engines."""
+    global _has_anthropic
+    if _has_anthropic is None:
+        import importlib.util
+        _has_anthropic = importlib.util.find_spec("anthropic") is not None
+    if not _has_anthropic: return None
     if os.environ.get("AWS_BEARER_TOKEN_BEDROCK") and os.environ.get("ANTHROPIC_BEDROCK_BASE_URL"): return "gateway"
     if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"): return "anthropic"
     return None
@@ -737,7 +738,8 @@ def client():
     global _client
     with _lock:
         if _client is None:
-            import anthropic
+            try: import anthropic       # only for the developer setup (a Claude key / gateway); not bundled with the app
+            except ImportError: raise RuntimeError("A Claude key or gateway is set, but the anthropic package isn't installed (pip install anthropic)")
             m = _claude_mode()
             if m == "gateway":
                 _client = anthropic.AnthropicBedrock(api_key=os.environ["AWS_BEARER_TOKEN_BEDROCK"], base_url=os.environ["ANTHROPIC_BEDROCK_BASE_URL"],
@@ -1115,10 +1117,6 @@ def parse_items(out, bare=None):
     return got
 
 
-def parse_t(out):
-    """The text of a single <t>...</t> reply (closing tag optional), or None when there is no <t> at all."""
-    m = re.search(r"<t>(.*?)(?:</t>|$)", out or "", re.S)
-    return clean_sub(m.group(1)) if m else None
 
 
 # ------------------------------------------------------------------ subtitle files

@@ -120,7 +120,7 @@ Write-Host "  shell $ShellHash"
 Step 'smoke test of the bundled Python'
 $smoke = @'
 import sys, os, importlib, importlib.metadata as md, re
-import anthropic, av, imageio_ffmpeg, numpy, truststore, faster_whisper, ctranslate2, tkinter
+import av, imageio_ffmpeg, numpy, truststore, faster_whisper, ctranslate2, tkinter
 assert os.path.dirname(sys.executable).lower() == sys.prefix.lower() and sys.prefix.lower().endswith("python"), sys.prefix
 assert "site-packages" in faster_whisper.__file__
 tkinter.Tcl().eval("info patchlevel")          # Tcl's library is found (the overlay helper needs tcl\)

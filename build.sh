@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 # mlx-whisper (local Whisper) only runs on Apple silicon; other Macs use the macOS built-in recognizer (bin/asr)
 WHISPER=""; [ "$(uname -m)" = "arm64" ] && WHISPER="mlx-whisper"
-[ -d .venv ] || { uv venv --python 3.12 .venv; uv pip install --native-tls --python .venv/bin/python $WHISPER anthropic av imageio-ffmpeg truststore numpy; }
+[ -d .venv ] || { uv venv --python 3.12 .venv; uv pip install --native-tls --python .venv/bin/python $WHISPER av imageio-ffmpeg truststore numpy; }
 mkdir -p bin
 swiftc -O -o bin/capture src/capture.swift
 swiftc -O -o bin/overlay src/overlay.swift

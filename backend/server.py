@@ -675,7 +675,6 @@ class H(http.server.BaseHTTPRequestHandler):
                 if not os.path.exists(os.path.join(sd, "cues.json")): return self.send_json({"error": "no subtitles yet"}, 400)
                 src = next((f for f in (os.path.join(sd, "clean.mp4"), os.path.join(sd, "raw.mp4"), m.get("source")) if f and os.path.exists(f)), None)
                 if not src: return self.send_json({"error": "原始录制已不存在,无法导出 / The original recording is gone."}, 400)
-                if not core.video_allowed(): return self.send_json({"error": "VIDEO_LOCKED"}, 402)
                 if sid in S["export"]: return self.send_json({"ok": True})
                 lang = b.get("lang") if b.get("lang") in core.MINUTES_LANGS else None
                 S["export"][sid] = 0.0; S["post_q"].put((sid, src, "--burn-only", *(["--lang", lang] if lang else [])))
@@ -716,33 +715,6 @@ class H(http.server.BaseHTTPRequestHandler):
                                  lang=b.get("lang") if b.get("lang") in ("en", "zh", "ja") else None,
                                  follow_lang=core.minutes_code(b.get("target")) if b.get("target") in core.TARGETS else None)
                 S["post_q"].put((sid, path)); broadcast({"ev": "session_started", "session": sid}); return self.send_json({"session": sid})
-            if p == "/api/minutes_lang":      # minutes in another language: free for the meeting's default language, otherwise 10 credits
-                sid, lang = b["session"], b["lang"]; sd = core.sdir(sid); f = os.path.join(sd, f"minutes.{lang}.json")
-                if lang not in core.MINUTES_LANGS or lang == "zh": return self.send_json({"error": "bad lang"}, 400)
-                if os.path.exists(f): return self.send_json({"minutes": json.load(open(f, encoding="utf-8"))})
-                m = core.read_meta(sid) or {}
-                if m.get("sample"):          # fixed fixture: no model call, no credits; other languages fall back to the English version
-                    return self.send_json({"minutes": json.load(open(os.path.join(sd, "minutes.en.json"), encoding="utf-8"))})
-                free = lang in ("en", "ja") or lang == m.get("minutes_default")   # the app's own languages (中/EN/日) and the translation language are free
-                if not free and core.paid_work() and (core.cloud_credits() or 0) < core.TRANSLATION_COST:
-                    return self.send_json({"error": "INSUFFICIENT_CREDITS"}, 402)
-                if not core.work_engine(): return self.send_json({"error": "SIGN_IN"}, 401)   # no account, key or agent: no AI to translate with
-                zh = json.load(open(os.path.join(sd, "minutes.json"), encoding="utf-8"))
-                try: tr = core.translate_minutes(zh, lang, on_delta=_stream_to_app(sid, lang))
-                except core.CreditError: return self.send_json({"error": "INSUFFICIENT_CREDITS"}, 402)
-                except Exception as e:
-                    core.log("minutes translation failed", sid, lang, e); return self.send_json({"error": "TRANSLATE_FAILED"}, 502)
-                if not free:
-                    try: core.charge_translation(sid, lang)
-                    except core.CreditError: return self.send_json({"error": "INSUFFICIENT_CREDITS"}, 402)
-                json.dump(tr, open(f, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-                try:
-                    date = (m.get("started") or "")[:10]
-                    info = {"title": m.get("title", ""), "date": date, "dur": core.mmss(m.get("duration") or 0), "source": m.get("window_title", ""), "video": m.get("final_video") or "-"}
-                    txt = core.build_md(tr, lang, info); open(os.path.join(sd, f"minutes.{lang}.md"), "w", encoding="utf-8").write(txt)
-                    if m.get("archive"): open(m["archive"][:-3] + f".{lang}.md", "w", encoding="utf-8").write(txt)
-                except Exception: pass
-                broadcast({"ev": "credits"}); return self.send_json({"minutes": tr})
             if p == "/api/chat_engine":   # which agent answers in Ask Clarie (saved; falls back when it isn't available)
                 if b.get("engine") not in [e["id"] for e in chat.engines()]: return self.send_json({"error": "bad engine"}, 400)
                 core.save_settings(chat_engine=b["engine"]); return self.send_json({"engines": chat.engines(), "current": chat.engine(), "work": core.work_engine()})

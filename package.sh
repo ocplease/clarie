@@ -90,7 +90,7 @@ echo "  shell $SHELL_ID"
 
 echo "· smoke test of the bundled Python"
 env -i HOME=$HOME PATH=/usr/bin:/bin PYTHONNOUSERSITE=1 $R/python/bin/python3 -c '
-import sys, anthropic, av, imageio_ffmpeg, numpy, truststore, mlx_whisper, mlx.core, scipy.signal, numba
+import sys, av, imageio_ffmpeg, numpy, truststore, mlx_whisper, mlx.core, scipy.signal, numba
 assert "site-packages" in mlx_whisper.__file__ and sys.prefix.endswith("python"), sys.prefix
 print("  ok:", sys.version.split()[0], "| mlx_whisper", mlx_whisper.__file__.split("site-packages/")[1])'
 $R/python/bin/python3 -m compileall -q -j 0 $R/python/lib $R/app/backend >/dev/null || true

@@ -1,6 +1,5 @@
 # Python packages bundled with Clarie for Windows (windows/package.ps1 installs them into the bundled CPython 3.12).
 # Changing this file changes the "shell" id in version.json, i.e. installed copies get a full update, not a hot patch.
-anthropic
 av
 imageio-ffmpeg
 truststore

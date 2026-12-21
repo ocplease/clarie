@@ -135,7 +135,7 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 ## 模型
 - **Clarie 云端**(默认):登录后,翻译、纪要、问 Clarie 和读取会议画面都经云端代理(`config/cloud.json` 的 `supabase_url` + `/functions/v1/` + `llm_function`,默认 `mp-llm`)。代理持有模型服务的密钥并按方案选择模型,客户端不发送模型名。
 - **自带 OpenAI 兼容接口**(开发 / 自托管,不登录、不扣额度):设置 `MP_LLM_API_KEY` 即启用;`MP_LLM_BASE_URL`(API 根地址或完整的 `…/chat/completions`)、`MP_LLM_MODEL`(翻译、纪要、对话)、`MP_LLM_FAST_MODEL`(实时字幕,默认同 `MP_LLM_MODEL`)、`MP_LLM_VISION_MODEL`(会议画面,默认同 `MP_LLM_MODEL`)、`MP_LLM_EXTRA_BODY`(JSON,合并进每个请求,放供应商特有的参数)。`MP_LLM_CONCURRENCY` 限制同时进行的请求数(默认 3)。
-- **Claude**:`ANTHROPIC_API_KEY`,或 Bedrock 兼容网关(`ANTHROPIC_BEDROCK_BASE_URL` + `AWS_BEARER_TOKEN_BEDROCK`)。模型为 `MP_LIVE_MODEL` / `MP_POST_MODEL`。同时登录了云端时,设 `MP_PROVIDER=claude` 优先用 Claude。
+- **Claude**:`ANTHROPIC_API_KEY`,或 Bedrock 兼容网关(`ANTHROPIC_BEDROCK_BASE_URL` + `AWS_BEARER_TOKEN_BEDROCK`)。需要先 `uv pip install --python .venv/bin/python anthropic`(应用安装包不带这个包;没装时这些变量被忽略)。模型为 `MP_LIVE_MODEL` / `MP_POST_MODEL`。同时登录了云端时,设 `MP_PROVIDER=claude` 优先用 Claude。
 - 优先顺序:`MP_LLM_API_KEY` → 已登录的 Clarie 云端 → Claude(`core.llm_mode()` 返回 `openai` / `cloud` / `anthropic` / `gateway`)。
 - 从终端运行 `./Clarie.app/Contents/MacOS/Clarie`,应用会继承当前 shell 的环境变量。
 
