@@ -454,12 +454,16 @@ core.on_ctl(on_signal, on_pause, on_resume)
 
 # ---------------------------------------------------------------- segmentation (energy VAD)
 # Loudness is measured every 30 ms (FRAME). The speech threshold follows the noise floor of the last 8 s (20th percentile of
-# frame loudness, x2.5, never below 0.008), so a noisy line (room mic, own mic, a noisy participant) still has pauses.
+# frame loudness, x2.5), so a noisy line (room mic, own mic, a noisy participant) still has pauses. Its lower limit follows how
+# loud the audio is: 15% of the loudest 5% of the last 8 s, between 0.0015 and 0.008. A fixed 0.008 (-42 dBFS) took most of a
+# quietly played meeting for silence: a YouTube talk at ~-48 dBFS kept 7 of 29 stretches of speech (16 of 86 s); the rest
+# were dropped as too short, so subtitles came late and with long gaps. At normal levels the limit is 0.008, as before.
 # A line ends after SILENCE of continuous quiet; one that reaches MAX_LINE is cut at its quietest moment in the last CUT_BACK s
 # and the rest carries over to the next line. Each line is one subtitle (see SENTENCE_PER_LINE below).
 FRAME = 480                                   # 30 ms at 16 kHz
 FD = FRAME / SR
 MAX_LINE, SILENCE, FLOOR_PCT, FLOOR_X = 5.0, 0.6, 20, 2.5
+MIN_THR, MAX_THR, LOUD_PCT, LOUD_X = 0.0015, 0.008, 95, 0.15
 CUT_BACK, CUT_WIN = 2.0, 1                    # a line at MAX_LINE is cut at its quietest CUT_WIN frames in the last CUT_BACK s
 # cloud: no in-progress previews, so a line is shown ~1.5 s after it was cut; shorter lines make up for that. Its cut looks for
 # 150 ms of quiet: a single quiet frame is often inside a word, whose other half the recognizer then guesses.
@@ -526,7 +530,10 @@ for raw in source():
         clock += FD
         rms = float(np.sqrt(np.mean(x * x)))
         hist.append(rms)
-        thr = max(0.008, float(np.percentile(hist, FLOOR_PCT)) * FLOOR_X) if len(hist) >= 30 else 0.008
+        if len(hist) >= 30:
+            floor, loud = np.percentile(hist, (FLOOR_PCT, LOUD_PCT))
+            thr = max(float(floor) * FLOOR_X, min(MAX_THR, max(MIN_THR, float(loud) * LOUD_X)))
+        else: thr = MAX_THR
         sp = rms > thr
         if sp and not in_sp:
             in_sp, utt, urms, silent, nsp, last_partial = True, list(preroll), [0.0] * len(preroll), 0.0, 0, clock

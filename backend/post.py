@@ -399,7 +399,8 @@ except Exception as e:
 SR = 16000
 FR = int(0.03 * SR); n = len(audio) // FR
 rms = np.sqrt((audio[:n * FR].reshape(n, FR) ** 2).mean(1))
-thr = max(0.006, np.percentile(rms, 20) * 3 if len(rms) else 0)   # no audio decoded: following up from the live transcript
+# lower limit follows the recording's loudness (live.py: a quietly played meeting is otherwise mostly taken for silence)
+thr = max(np.percentile(rms, 20) * 3, min(0.006, max(0.0015, np.percentile(rms, 95) * 0.15))) if len(rms) else 0.006   # no audio decoded: following up from the live transcript
 speech = rms > thr
 segs, i = [], 0
 GAP, MAXL = int(0.6 / 0.03), int(11 / 0.03)
