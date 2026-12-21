@@ -389,7 +389,7 @@ except localagent.AgentLogin as e:
     fail(str(e))
 except core.CreditError:
     fail("INSUFFICIENT_CREDITS")
-except core.AuthExpired as e:
+except core.AuthExpired:
     fail("E_LOGIN_EXPIRED_KEPT")
 except Exception as e:
     log("model check failed:", e)
@@ -522,7 +522,7 @@ ORIG_NAME = core.lang_name(ORIG)
 try:
     ch = core.charge_meeting(SID, dur / 60.0)
     if ch: core.update_meta(SID, credits_charged=(core.read_meta(SID) or {}).get("credits_charged", 0) + (ch.get("charged") or 0)); emit(ev="credits", **ch)
-except core.AuthExpired as e:
+except core.AuthExpired:
     fail("E_LOGIN_EXPIRED_KEPT")
 except core.CreditError:
     fail("INSUFFICIENT_CREDITS")

@@ -6,7 +6,7 @@ Pause / resume (the stop square on the meeting page, then Resume): SIGUSR1 stops
 paused, but this process stays up with its model, transcript and clock; SIGUSR2 starts a new capture into the next segment
 (raw.2.mp4, ...). The clock only counts recorded audio, so on finishing the segments are joined into raw.mp4 and the
 subtitle times still line up with the video. (Windows: the same commands arrive as lines on stdin, see core.send_ctl.)"""
-import argparse, collections, json, os, re, subprocess, sys, threading, time
+import argparse, collections, json, os, re, subprocess, threading, time
 import numpy as np
 import core, sentences
 from core import emit, log

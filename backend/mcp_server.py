@@ -8,7 +8,7 @@ agents may do (settings.json "agent_access": rw = read & write, ro = read only, 
 Meeting files it reads: meta.json, minutes.json (+ minutes.<lang>.json translations), todos.json, cues.json (+ cues.<lang>.json)."""
 import os, sys, json, re, base64, threading, urllib.request
 import datetime
-import core, agents, dates, memory, focus
+import core, agents, memory, focus
 import todos as TD
 
 OUT = sys.stdout                      # main() points sys.stdout at stderr: stdout carries protocol messages only

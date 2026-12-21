@@ -50,7 +50,9 @@ The tests are plain scripts. Run them with the project's virtualenv and a throwa
 for t in tests/test_*.py; do MP_DATA=$(mktemp -d) .venv/bin/python "$t" || echo "FAILED: $t"; done
 ```
 
-The Windows workflow (`.github/workflows/windows.yml`) packages the app and smoke-tests it on every pull request.
+Lint with `ruff check backend tests windows/helpers` (pyflakes only, see `ruff.toml`).
+
+On every pull request, `.github/workflows/tests.yml` runs the tests on Linux and macOS, the lint, a JavaScript syntax check of the dashboard and a build of the macOS shell and helpers; the Windows workflow (`.github/workflows/windows.yml`) packages the app and smoke-tests it.
 
 ## Pull requests
 

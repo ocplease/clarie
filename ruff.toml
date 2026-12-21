@@ -1,0 +1,7 @@
+# Lint run by CI (.github/workflows/tests.yml): pyflakes (undefined names, unused imports and variables, redefinitions) and
+# syntax errors. The code style itself (one-line ifs, semicolons) is the project's own and isn't checked.
+target-version = "py312"
+line-length = 200
+
+[lint]
+select = ["F", "E9"]

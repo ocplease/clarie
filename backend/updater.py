@@ -24,7 +24,7 @@ dashboard reads the manifest itself in the app's web view, which goes through al
 from_browser(); and when a download is held back, it downloads the file and hands it to receive() (the site sends CORS headers
 for /updates/*). Either way only files under the manifest's own folder are taken, each checked against its sha256.
 """
-import os, re, json, time, shutil, hashlib, threading, subprocess, tempfile, zipfile, http.client, urllib.error, urllib.request
+import os, re, json, time, shutil, hashlib, threading, subprocess, zipfile, http.client, urllib.error, urllib.request
 import core, updsig
 
 SUPPORT = core.APP_SUPPORT
