@@ -110,7 +110,7 @@ Zoom、Teams、浏览器里的 Google Meet、FaceTime、Slack 等开始使用麦
 ## 问 Clarie(和会议对话)
 **首页也有同样的输入条**:问的是所有会议(「这周我要做什么?」「总结这周的会议」「帮我准备下一场会议」「写一份进展汇报」)。上下文是 Clarie 对你的了解、长期记忆、最近 15 场会议的概要和未完成待办、日历里接下来的会议;需要细节时用工具(search / get_meeting)去查具体会议。对话保存在 `MP_DATA/.home_chat.json`(`chat.HOME`,接口同 `/api/chat`,`session: "home"`;`GET /api/home_chat` 读取)。
 会议页底部的「问点什么…」输入框:点开后是一个对话面板,可以问这场会议的任何问题、让它写跟进邮件、帮错过会议的人总结、找出谁负责什么。回答会标出时间点(如 `[01:07]`),点一下跳到视频或逐字稿对应位置。录制中也能用,读的是到目前为止的实时转写。
-- 输入框(`web/index.html` 的 `.askbox`)按 Orca 的聊天输入框排版:一张卡片,上面是文字,下面一行工具栏;左边是打开对话 / 录制控制和建议问题,右边是「由谁来回答」和圆形发送按钮(没有内容时变灰,回答生成中转圈)。
+- 输入框(`web/index.html` 的 `.askbox`)按 Orca 的聊天输入框排版:一张卡片,上面是文字,下面一行工具栏;左边是打开对话、录制控制和建议问题(收起后点文字区域也会重新打开已有的对话),右边是「由谁来回答」和圆形发送按钮(没有内容时变灰,回答生成中转圈)。
 - **谁来回答**:优先用用户自己在这台 Mac 上的智能体,用他们自己的账户,不消耗 Clarie 额度:
   - **Claude Code**:`claude -p --output-format stream-json --include-partial-messages`,逐字流式显示;关闭内置工具(`--tools ""`),工作目录是该会议的数据文件夹。每次回答都用 `--mcp-config <临时文件> --strict-mcp-config` 把 Clarie 的 MCP 服务器(`~/.clarie/clarie-mcp --client clarie`)交给它,并允许调用(`--allowedTools mcp__clarie`),所以不用先在「连接」页连接,也不写入 Claude Code 自己的配置,用户自己的其他 MCP 服务器不会启动;可以查看其他会议、按要求添加/修改待办(受「读写 / 只读 / 关闭」限制)。
   - **Codex**:`codex exec --json --sandbox read-only`,整段返回。同样每次用 `-c mcp_servers.clarie.command=… -c mcp_servers.clarie.args=… -c mcp_servers.clarie.default_tools_approval_mode="approve"` 交给它 Clarie 的 MCP 服务器(`codex exec` 无人审批,不设 approve 会直接拒绝写操作;MCP 服务器在沙盒外运行,只读沙盒不影响保存待办),结果里的 `mcp_tool_call` 事件显示为修改标签。

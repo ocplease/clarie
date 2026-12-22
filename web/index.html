@@ -502,8 +502,8 @@ label{display:block;margin:8px 0 3px;color:var(--mut);font-size:var(--fs-micro)}
 .askbox textarea::placeholder{color:var(--mut)}
 .askbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:2px;cursor:default}
 .askbar>div{display:flex;align-items:center;gap:2px;min-width:0}.askbar .r{flex:none;gap:6px}
-.askv{flex:none;width:28px;height:28px;border-radius:8px;border:0;background:none;color:var(--mut);display:flex;align-items:center;justify-content:center;padding:0}
-.askv:hover{background:var(--chip);color:var(--ink)}
+.askv{flex:none;height:28px;border-radius:14px;border:0;background:var(--chip);color:var(--ink);display:flex;align-items:center;justify-content:center;gap:4px;padding:0 9px;margin-right:4px}
+.askv:hover{filter:brightness(.96)}.askv .chev{width:11px;height:11px;transform:rotate(180deg)}
 .askbar .recipe{flex:0 1 auto;min-width:0;gap:6px;height:28px;padding:0 8px 0 6px;border:0;border-radius:8px;background:none;color:var(--mut)}
 .askbar .recipe:hover{background:var(--chip);color:var(--ink)}.askbar .recipe .tx{overflow:hidden;text-overflow:ellipsis}
 .recipe{flex:none;display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px 0 10px;border-radius:19px;border:.5px solid var(--line);background:var(--card);color:var(--ink);font-size:var(--fs-label)}
@@ -621,7 +621,7 @@ label{display:block;margin:8px 0 3px;color:var(--mut);font-size:var(--fs-micro)}
   <div class="chatp"><div class="chath"><div class="ttl"><img class="fulogo" src="/static/logo.png" alt=""><span data-i18n="askTitle"></span><span class="dim" id="chatSub"></span></div>
    <button class="iconbtn" id="chatNew" onclick="chatClear()"></button><button class="iconbtn" id="chatFold" onclick="chatToggle(false)"></button></div>
    <div class="chatm" id="chatM" onscroll="chatScrolled()"></div></div>
-  <div class="askbox" id="askBox" onclick="if(!event.target.closest('.askbar'))$('askIn').focus()"><textarea id="askIn" rows="1" oninput="askGrow()" onkeydown="askKey(event)"></textarea>
+  <div class="askbox" id="askBox" onclick="askClick(event)"><textarea id="askIn" rows="1" oninput="askGrow()" onkeydown="askKey(event)"></textarea>
    <div class="askbar"><div><button class="askv" id="askV" onclick="chatToggle(true)"></button><span id="askRec"></span><button class="recipe" id="askRecipe" onclick="askRecipe('email')"></button></div>
     <div class="r"><div class="engwrap"><button class="engbtn" id="chatEng" onclick="engToggle(event)"></button><div class="engmenu" id="engMenu"></div></div>
      <button class="asksend" id="askGo" onmousedown="event.preventDefault()" onclick="askSend()"></button></div></div></div>
@@ -1715,14 +1715,16 @@ function renderDock(){const on=dockOn(),dk=$('dock');dk.classList.toggle('on',on
  const rk=home?'todo':live?'live':'email';
  $('askRecipe').innerHTML=`<span class="rslash">/</span><span class="tx">${esc(t('r_'+rk))}</span>`;$('askRecipe').onclick=()=>askRecipe(rk);
  if(home)loadHomeChat();
- $('askV').innerHTML=CICON.chat;$('askV').title=t('askOpen');
- const lm=live&&st.sessions.find(s=>s.id===sel);$('askRec').innerHTML=lm?recCtl(lm):'';$('askV').style.display=lm?'none':'';/* recording: the record / resume control takes the button's place */
+ $('askV').innerHTML=CICON.chat+ICON.chev;$('askV').title=t('askOpen');
+ const lm=live&&st.sessions.find(s=>s.id===sel);$('askRec').innerHTML=lm?recCtl(lm):'';
  $('askGo').title=t('askSend');
  $('chatNew').innerHTML=ICON.trash;$('chatNew').title=t('askNew');$('chatFold').innerHTML=ICON.chev;$('chatFold').title=t('askFold');
  const c=chatOf(key);$('chatNew').style.display=c.msgs.length&&!c.busy?'':'none';
  $('dockIn').classList.toggle('open',chatOpen);askState();
  if(chatSid!==key){chatSid=key;chatStick=true;inp.value='';askGrow();drawChat()}}
 function chatToggle(open){chatOpen=open;renderDock();if(open){chatStick=true;drawChat();$('askIn').focus()}}
+// clicking the text opens the conversation again when there is one (not on focus: Esc folds it and leaves the cursor in the box)
+function askClick(e){if(e.target.closest('.askbar'))return;if(!chatOpen&&chatOf(dockKey()).msgs.length)chatToggle(true);else $('askIn').focus()}
 function askGrow(){const el=$('askIn');el.style.height='48px';el.style.height=el.scrollHeight+'px';/* the CSS max-height caps it */$('askBox').classList.toggle('typed',!!el.value.trim());askState()}
 function askKey(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();askSend()}
  else if(e.key==='Escape'&&chatOpen){e.preventDefault();chatToggle(false)}}
