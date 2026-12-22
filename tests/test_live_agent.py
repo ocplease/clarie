@@ -173,7 +173,8 @@ def test_codex_switches_model_only_when_refused():
 def test_codex_keeps_the_model_on_other_errors():
     _reset("broken")
     liveagent.warm("codex", SYSTEM)
-    time.sleep(1.5)
+    end = time.time() + 20
+    while time.time() < end and not (liveagent._pools["codex"].last_error and not liveagent._pools["codex"].starting): time.sleep(0.05)
     tried = [c["thread_start"].get("model") for c in _calls() if "thread_start" in c]
     assert tried and set(tried) == {None}, tried               # no switch: another model wouldn't fix this
     assert not liveagent.ready("codex")
@@ -314,6 +315,28 @@ def test_note_taken_down_when_the_agent_is_changed():
     finally:
         localagent.available, core.llm_mode, core._oai_call = old
         liveagent.on_notice = None; core.save_settings(work_engine=None)
+
+
+def test_unpicked_before_the_first_line():
+    _reset()
+    old = (localagent.available, core.llm_mode, core._oai_call)
+    localagent.available = lambda eid: eid == "claude-code"
+    core.llm_mode = lambda: "openai"
+    core._oai_call = lambda system, user, model, max_tokens, on_delta=None: "MODEL"
+    try:
+        core.save_settings(work_engine="claude-code")
+        _warm("claude-code")                                   # meeting start
+        p = liveagent._pools["claude-code"]
+        core.save_settings(work_engine="clarie")              # Clarie picked before any line was translated
+        assert LLM(SYSTEM, "x", model=core.LIVE_MODEL, retries=1) == "MODEL"
+        assert not liveagent._pools and p.closed
+        # an agent unavailable for a moment (or settings that couldn't be read) doesn't close the warm workers
+        core.save_settings(work_engine="claude-code"); _warm("claude-code")
+        localagent.available = lambda eid: False
+        assert LLM(SYSTEM, "x", model=core.LIVE_MODEL, retries=1) == "MODEL" and list(liveagent._pools) == ["claude-code"]
+    finally:
+        localagent.available, core.llm_mode, core._oai_call = old
+        core.save_settings(work_engine=None)
 
 
 def test_not_signed_in():

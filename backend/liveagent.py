@@ -436,7 +436,7 @@ def switch(eid):
     """The agent doing live translation is now eid (None: no agent, Clarie's model / your own endpoint). Changed in Settings
     during the meeting: the old agent's workers are closed and its note on the meeting page is taken down."""
     with _lock:
-        if _current[0] == eid: return
+        if _current[0] == eid and all(k == eid for k in _pools): return       # warm() opens pools without setting _current
         prev, _current[0] = _current[0], eid
         ps = [_pools.pop(k) for k in list(_pools) if k != eid]
     for p in ps: p.close()
