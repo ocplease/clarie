@@ -7,7 +7,7 @@ Two kinds of use:
 - Clarie's AI work after a meeting (minutes, subtitle translation, notes, to-do sync, what Clarie learns about the user, reading
   speakers' names from screenshots of the meeting window) runs on one of them as a plain model when the user picks it in Settings,
   or when it is all there is (core.work_engine): core.llm() hands the request to complete(), core.vision() to vision().
-  Live subtitles never come here; a run takes seconds to start.
+  Live subtitles go to liveagent.py instead, which keeps Claude Code and Codex running between lines (a run takes seconds to start).
 
 They are found on the login shell's PATH (agents.find_cli) and run with the login shell's environment (agents.login_env), where
 their sign-in often lives."""

@@ -226,7 +226,9 @@ emit(ev="status", msg="ready")
 # ---------------------------------------------------------------- sentences + translation (backend/sentences.py)
 # Recognized lines are pieces cut at short pauses. They are joined into whole sentences first; only whole sentences are
 # translated, together with the sentences before them (whose subtitles may then be corrected).
-mode = core.llm_mode()
+# who translates: Clarie's model / your own endpoint, or the user's own agent when one does Clarie's AI work (Settings)
+WORK = core.work_engine()
+mode = core.llm_mode() or (WORK if WORK and WORK != "clarie" else None)
 live_rows = {}
 llock = threading.Lock()
 inflight = [0]         # final Whisper lines handed to the recognizer and not back yet
@@ -282,6 +284,11 @@ def on_translation(k, z, revised):
 asm = sentences.Assembler(lambda: clock, speaking, show_progress, on_sentence)
 asm.PER_PIECE = True    # a subtitle ends where the speaker pauses (SILENCE) or after MAX_LINE, in every language
 tr = sentences.Translator(TARGET, on_translation, lambda m: emit(ev="error", msg=m), glossary=GL)
+# the dashboard is told (no agent named) when lines go to the fallback model; also after the agent is picked mid-meeting
+import liveagent
+liveagent.on_notice = lambda code: emit(ev="live_translate_notice", code=code)
+if WORK and WORK != "clarie" and translate_on():       # the agent starts now, not on the first sentence
+    threading.Thread(target=liveagent.warm, args=(WORK, tr.system), daemon=True).start()
 
 # ---------------------------------------------------------------- ASR worker
 cond = threading.Condition(); pending = []
@@ -575,6 +582,7 @@ while time.time() < end:
         if not pending and not inflight[0]: break
     time.sleep(0.2)
 asm.flush(); tr.stop(timeout=60)
+liveagent.close()
 rows = [live_rows[k] for k in sorted(live_rows)]
 json.dump(rows, open(os.path.join(SD, "live_cues.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 if overlay and overlay.poll() is None: overlay.terminate()

@@ -711,7 +711,7 @@ def work_engine():
     model, llm_mode()); None when there is neither. Picked in Settings ("work_engine"); a choice that can't run falls back to the
     other kind. Without a choice: Clarie's model when there is one (as before agents could do it), else Claude Code or Codex when found
     (localagent.LOCAL "default"; the other agents only when picked).
-    Live subtitles always use Clarie's model (an agent takes seconds to start); see llm()."""
+    Live subtitles go to the agent too, kept running between lines (liveagent.py); see llm()."""
     import localagent
     pref = settings().get("work_engine")
     if pref == "clarie" and llm_mode(): return "clarie"
@@ -873,14 +873,18 @@ def _oai_round(system, messages, tools=None, max_tokens=2500, on_delta=None):
 def llm(system, user, model=None, max_tokens=4000, effort="low", retries=3, on_delta=None, builtin=False):
     """user is one message, or a conversation (list of {"role", "content"} ending with the user's turn).
     on_delta(piece) streams the reply; on_delta(None) is sent before each attempt, so a retry starts over.
-    When the user's own agent does Clarie's AI work (work_engine), the request goes to it (localagent.complete), except live
-    subtitles (LIVE_MODEL) and builtin=True (Ask Clarie with Clarie picked as the answering agent).
+    When the user's own agent does Clarie's AI work (work_engine), the request goes to it (localagent.complete; live subtitles,
+    LIVE_MODEL: liveagent.translate, which keeps the agent running), except builtin=True (Ask Clarie with Clarie picked as the
+    answering agent). A live line the agent can't do in time goes to Clarie's model / your own endpoint, when there is one.
     A rate-limit refusal doesn't use up a retry: the call waits (longer each time, with jitter so parallel batches don't all
     come back together) and tries again; live subtitles only wait briefly, a late line is no use to them."""
     import random
-    if not builtin and model != LIVE_MODEL:
+    if not builtin:
         eng = work_engine()
-        if eng and eng != "clarie": return _agent_llm(eng, system, user, retries, on_delta)
+        if eng and eng != "clarie":
+            if model != LIVE_MODEL: return _agent_llm(eng, system, user, retries, on_delta)
+            text = _live_agent(eng, system, user, on_delta)
+            if text is not None: return text
     err = None; i = 0; waits = 0; patience = 2 if model == LIVE_MODEL else 8
     while i < retries:
         try:
@@ -921,6 +925,22 @@ def _agent_llm(eng, system, user, retries, on_delta):
         except Exception as e:      # noqa
             err = e; log("agent retry:", eng, type(e).__name__, str(e)[:160]); time.sleep(2)
     raise RuntimeError("LLM call failed: %s" % err)
+
+
+def _live_agent(eng, system, user, on_delta):
+    """A live subtitle request on the user's own agent (liveagent.py). None: send it to the fallback model (Clarie's model or
+    your own endpoint) instead; without one, the agent's failure is the answer."""
+    import liveagent, localagent
+    fallback = bool(llm_mode())
+    try:
+        if on_delta: on_delta(None)
+        return liveagent.translate(eng, system, user, on_delta, patient=not fallback)
+    except localagent.AgentLogin:
+        liveagent._notice("AGENT_FALLBACK" if fallback else "AGENT_DOWN")
+        if not fallback: raise
+    except liveagent.Fallback as e:
+        if not fallback: raise RuntimeError("LLM call failed: %s" % e) from e
+    return None
 
 
 def _agent_vision(eng, system, images, text, retries):
