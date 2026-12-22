@@ -68,6 +68,9 @@ for line in sys.stdin:
         if os.environ.get("FAKE_MODE") == "refuse" and models.get(tid) != "quick":      # a plan that refuses the user's model
             out({"method": "error", "params": {"threadId": tid, "willRetry": False, "error": {"message": "exceeded retry limit, last status: 429 Too Many Requests"}}})
             out({"method": "turn/completed", "params": {"threadId": tid}}); continue
+        if os.environ.get("FAKE_MODE") == "broken":                                      # fails, but not for want of a model
+            out({"method": "error", "params": {"threadId": tid, "willRetry": False, "error": {"message": "stream disconnected before completion"}}})
+            out({"method": "turn/completed", "params": {"threadId": tid}}); continue
         reply = "OK" if text == "Reply with: OK" else '<t id="1">' + text.upper() + "</t>"
         for k in range(0, len(reply), 5): out({"method": "item/agentMessage/delta", "params": {"threadId": tid, "delta": reply[k:k + 5]}})
         out({"method": "item/completed", "params": {"threadId": tid, "item": {"type": "agentMessage", "text": reply}}})
@@ -167,6 +170,15 @@ def test_codex_switches_model_only_when_refused():
     assert [c["thread_start"].get("model") for c in _calls() if "thread_start" in c] == [None]
 
 
+def test_codex_keeps_the_model_on_other_errors():
+    _reset("broken")
+    liveagent.warm("codex", SYSTEM)
+    time.sleep(1.5)
+    tried = [c["thread_start"].get("model") for c in _calls() if "thread_start" in c]
+    assert tried and set(tried) == {None}, tried               # no switch: another model wouldn't fix this
+    assert not liveagent.ready("codex")
+
+
 def test_slow_agent_falls_back_and_says_so_once():
     _reset("slow", FIRST_TIMEOUT=0.3, FAILS_TO_PAUSE=2)
     notices = []
@@ -256,6 +268,52 @@ def test_agent_changed_mid_meeting():
     p = liveagent._pools["claude-code"]
     liveagent.translate("codex", SYSTEM, "x", None, patient=True)
     assert "claude-code" not in liveagent._pools and p.closed and not p.idle
+
+
+def test_once_per_line_agent_runs_a_repeated_request_once():
+    _reset()
+    import threading
+    runs, old = [], localagent.complete
+    def complete(eid, system, user, on_delta=None):
+        runs.append(user); time.sleep(0.5); return "ONCE " + user
+    localagent.complete = complete
+    try:
+        got = []
+        ts = [threading.Thread(target=lambda: got.append(liveagent.translate("gemini", SYSTEM, "same", None, patient=True))) for _ in range(2)]
+        for t in ts: t.start(); time.sleep(0.1)                # the second one is the Translator's hedge, sent while the first runs
+        for t in ts: t.join()
+        assert got == ["ONCE same", "ONCE same"] and runs == ["same"]
+        liveagent.translate("gemini", SYSTEM, "same", None, patient=True)
+        assert runs == ["same", "same"]                       # finished runs are not reused
+    finally: localagent.complete = old
+
+
+def test_note_taken_down_when_the_agent_is_changed():
+    _reset("slow", FIRST_TIMEOUT=0.3, FAILS_TO_PAUSE=1)
+    notices = []
+    liveagent.on_notice = notices.append
+    old = (localagent.available, core.llm_mode, core._oai_call)
+    localagent.available = lambda eid: eid in ("claude-code", "codex")
+    core.llm_mode = lambda: "openai"
+    core._oai_call = lambda system, user, model, max_tokens, on_delta=None: "MODEL"
+    try:
+        core.save_settings(work_engine="claude-code")
+        _warm("claude-code")
+        assert LLM(SYSTEM, "x", model=core.LIVE_MODEL, retries=1) == "MODEL" and notices == ["AGENT_FALLBACK"]
+        core.save_settings(work_engine="clarie")             # unpicked mid-meeting
+        assert LLM(SYSTEM, "x", model=core.LIVE_MODEL, retries=1) == "MODEL"
+        assert notices == ["AGENT_FALLBACK", ""] and not liveagent._pools
+        # another agent picked while the note is up
+        _reset("slow", FIRST_TIMEOUT=0.3, FAILS_TO_PAUSE=1); notices.clear()
+        core.save_settings(work_engine="claude-code"); _warm("claude-code")
+        LLM(SYSTEM, "x", model=core.LIVE_MODEL, retries=1)
+        os.environ["FAKE_MODE"] = "ok"
+        core.save_settings(work_engine="codex")
+        assert LLM(SYSTEM, "y", model=core.LIVE_MODEL, retries=1) == '<t id="1">Y</t>'
+        assert notices == ["AGENT_FALLBACK", ""] and list(liveagent._pools) == ["codex"]
+    finally:
+        localagent.available, core.llm_mode, core._oai_call = old
+        liveagent.on_notice = None; core.save_settings(work_engine=None)
 
 
 def test_not_signed_in():

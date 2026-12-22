@@ -18,6 +18,7 @@ tells the dashboard, without naming the agent. After PAUSE seconds the agent is 
 agent is given longer (PATIENT).
 Measured on 20 meeting lines (zh/en/ja), see the PR: Claude Code 3.9 s to the first word before, about 0.6 s now."""
 import json, os, queue, re, subprocess, tempfile, threading, time
+from concurrent.futures import Future
 import agents, localagent
 
 POOL = 2                # workers per agent: sentences.Translator runs 2 requests at once
@@ -47,6 +48,8 @@ on_notice = None        # f(code): "AGENT_FALLBACK" / "AGENT_DOWN" (no fallback 
 _lock = threading.Lock()
 _pools = {}             # agent id -> _Pool
 _shown = [""]           # the notice last sent: each is sent once, not for every line
+_current = [None]       # the agent the last line went to (switch)
+_running = {}           # (agent, system, request) -> Future: runs of an agent that starts once per line (_once)
 
 
 _nlock = threading.Lock()
@@ -360,13 +363,11 @@ def translate(eid, system, user, on_delta=None, patient=False):
     """One live translation request on the user's agent. patient: there is no fallback model, so wait longer for the agent
     (PATIENT limits) instead of giving up after FIRST_TIMEOUT. Raises Fallback when the line should go to the fallback model,
     AgentLogin when the agent isn't signed in."""
-    import core
-    _drop_others(eid)
+    switch(eid)
     if not supported(eid):
-        # an agent that starts once per line takes 4-13 s: only when there is nothing else, and a few at a time like any model
+        # an agent that starts once per line takes 4-13 s: only when there is nothing else
         if not patient: raise Fallback("starts once per line")
-        try:
-            with core.LLM_SLOTS: return localagent.complete(eid, system, user, on_delta)
+        try: return _once(eid, system, user, on_delta)
         except localagent.AgentLogin: raise
         except Exception as e: raise Fallback(str(e)[:300]) from e
     p = _pool(eid, system)
@@ -411,15 +412,38 @@ def _failed(p, why, patient):
     raise Fallback(why)
 
 
-def _drop_others(eid):
-    """The agent was changed in Settings during the meeting: the old one's workers are closed."""
+def _once(eid, system, user, on_delta):
+    """One run of the agent's command for a line, a few at a time like any model (core.LLM_SLOTS). The same request asked again
+    while it runs (sentences.Translator sends a second one when the first takes over 3 s, and a run takes 4-13 s) waits for
+    that run instead of starting the command twice."""
+    import core
+    key = (eid, system, user)
     with _lock:
-        old = [k for k in _pools if k != eid]
-        ps = [_pools.pop(k) for k in old]
+        f = _running.get(key); mine = f is None
+        if mine: f = _running[key] = Future()
+    if not mine: return f.result()
+    try:
+        with core.LLM_SLOTS: text = localagent.complete(eid, system, user, on_delta)
+        f.set_result(text)
+        return text
+    except BaseException as e:
+        f.set_exception(e); raise
+    finally:
+        with _lock: _running.pop(key, None)
+
+
+def switch(eid):
+    """The agent doing live translation is now eid (None: no agent, Clarie's model / your own endpoint). Changed in Settings
+    during the meeting: the old agent's workers are closed and its note on the meeting page is taken down."""
+    with _lock:
+        if _current[0] == eid: return
+        prev, _current[0] = _current[0], eid
+        ps = [_pools.pop(k) for k in list(_pools) if k != eid]
     for p in ps: p.close()
+    if prev is not None: _notice("")
 
 
 def close():
     with _lock:
-        ps = list(_pools.values()); _pools.clear()
+        ps = list(_pools.values()); _pools.clear(); _current[0] = None
     for p in ps: p.close()

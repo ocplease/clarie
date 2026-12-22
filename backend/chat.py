@@ -29,8 +29,10 @@ def engines():
     """Who can answer on this Mac: the local agents found on the login shell's PATH (localagent.py), then Clarie's own model
     (signed in / keys). The same list is offered for Clarie's AI work after meetings (core.work_engine)."""
     with ThreadPoolExecutor(8) as ex: found = list(ex.map(lambda e: localagent.available(e["id"]), localagent.LOCAL))
-    out = [{"id": e["id"], "name": e["name"], "local": True, "available": ok, "login": e["login"], "tools": bool(e.get("tools"))}
-           for e, ok in zip(localagent.LOCAL, found)]
+    import liveagent
+    # "live": keeps running between live subtitle lines (liveagent.py); the others start once per request, too slow for them
+    out = [{"id": e["id"], "name": e["name"], "local": True, "available": ok, "login": e["login"], "tools": bool(e.get("tools")),
+            "live": liveagent.supported(e["id"])} for e, ok in zip(localagent.LOCAL, found)]
     return out + [{"id": "clarie", "name": "Clarie", "local": False, "available": bool(core.llm_mode()), "tools": True}]
 
 

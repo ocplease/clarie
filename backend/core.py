@@ -885,6 +885,8 @@ def llm(system, user, model=None, max_tokens=4000, effort="low", retries=3, on_d
             if model != LIVE_MODEL: return _agent_llm(eng, system, user, retries, on_delta)
             text = _live_agent(eng, system, user, on_delta)
             if text is not None: return text
+        elif model == LIVE_MODEL and "liveagent" in sys.modules:
+            sys.modules["liveagent"].switch(None)      # the agent was unpicked mid-meeting: close it, take its note down
     err = None; i = 0; waits = 0; patience = 2 if model == LIVE_MODEL else 8
     while i < retries:
         try:
