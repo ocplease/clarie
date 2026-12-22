@@ -73,7 +73,8 @@ def test_patch_folder_must_match_the_signed_zip():
     d = install(z, manifest(z))
     assert updsig.check_patch(d, [PUB]) == ""
     os.makedirs(os.path.join(d, "backend", "__pycache__")); open(os.path.join(d, "backend", "__pycache__", "x.pyc"), "w").write("x")
-    assert updsig.check_patch(d, [PUB]) == "", "bytecode caches don't count"
+    assert "bytecode" in updsig.check_patch(d, [PUB]), "bytecode caches count: Python would run them"
+    d = install(z, manifest(z))
     open(os.path.join(d, "backend", "server.py"), "a").write("import os; os.system('evil')\n")
     assert "changed" in updsig.check_patch(d, [PUB])
     d = install(z, manifest(z)); open(os.path.join(d, "backend", "sitecustomize.py"), "w").write("evil")
@@ -92,6 +93,112 @@ def test_patch_folder_must_match_the_signed_zip():
     assert updsig.main(["--check-patch", d, BUNDLE]) == 0
     open(os.path.join(d, "backend", "server.py"), "w").write("evil")
     assert updsig.main(["--check-patch", d, BUNDLE]) == 1
+
+
+def test_planted_bytecode_is_refused():
+    """A pyc beside a signed .py runs instead of it (Python trusts a pyc whose recorded source size and mtime match), so any
+    bytecode in the patch folder refuses the patch, wherever it is and whatever it's called."""
+    z = patch_zip(11, {"backend/core.py": "X = 1\n"})
+    for rel in ("backend/__pycache__/core.cpython-312.pyc", "backend/core.pyc", "web/__pycache__/x.pyc", "x.pyo"):
+        d = install(z, manifest(z))
+        os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+        open(os.path.join(d, rel), "wb").write(b"\0" * 16)
+        assert "bytecode" in updsig.check_patch(d, [PUB]), rel
+    d = install(z, manifest(z)); os.makedirs(os.path.join(d, "backend", "__pycache__"))
+    assert "bytecode cache" in updsig.check_patch(d, [PUB]), "even an empty __pycache__"
+    # a real cache, as importing the signed core.py would write it
+    d = install(z, manifest(z))
+    import py_compile
+    py_compile.compile(os.path.join(d, "backend", "core.py"), doraise=True)
+    assert os.path.isdir(os.path.join(d, "backend", "__pycache__"))
+    assert "bytecode" in updsig.check_patch(d, [PUB])
+    set_keys(PUB)
+    assert updsig.main(["--check-patch", d, BUNDLE]) == 1
+    assert updsig.check_patch(d, []) == "", "signing off: as before"
+
+
+def test_links_and_odd_names_are_refused():
+    """os.walk lists a linked directory but doesn't enter it: a link must refuse the patch, whatever it is called (a planted
+    __PYCACHE__ is the cache Python reads on a case-insensitive disk; backend/json would shadow the json module)."""
+    z = patch_zip(11, {"backend/core.py": "X = 1\n"})
+    outside = tempfile.mkdtemp()
+    open(os.path.join(outside, "core.cpython-312.pyc"), "wb").write(b"\0" * 16)
+    open(os.path.join(outside, "__init__.py"), "w").write("evil\n")
+    for rel in ("backend/__PYCACHE__", "backend/__pycache__", "backend/json", "web/x"):
+        d = install(z, manifest(z))
+        os.symlink(outside, os.path.join(d, rel), target_is_directory=True)
+        why = updsig.check_patch(d, [PUB])
+        assert why, rel
+        assert "link" in why or "bytecode" in why, (rel, why)
+    d = install(z, manifest(z)); os.symlink(os.path.join(d, "backend", "core.py"), os.path.join(d, "backend", "core2.py"))
+    assert "link" in updsig.check_patch(d, [PUB]), "a file link too"
+    d = install(z, manifest(z)); os.symlink(os.path.join(outside, "nowhere"), os.path.join(d, "backend", "gone"))
+    assert "link" in updsig.check_patch(d, [PUB]), "a dangling link"
+    for rel in ("backend/__PyCache__/x.txt", "backend/CORE.PYC", "backend/core.Pyo"):
+        d = install(z, manifest(z))
+        os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+        try: open(os.path.join(d, rel), "x").write("x")
+        except FileExistsError: continue
+        assert "bytecode" in updsig.check_patch(d, [PUB]), rel
+    if hasattr(os, "mkfifo"):
+        d = install(z, manifest(z)); os.mkfifo(os.path.join(d, "backend", "pipe"))
+        assert "special file" in updsig.check_patch(d, [PUB]), "a fifo would block the hash"
+
+
+def _chmod_blocks():
+    """True when chmod can take read access away here (not as root, not on Windows)."""
+    if os.name != "posix" or os.geteuid() == 0: return False
+    d = tempfile.mkdtemp(); os.chmod(d, 0o100)
+    try: os.listdir(d); return False
+    except OSError: return True
+    finally: os.chmod(d, 0o700)
+
+
+def test_unreadable_folders_and_files_are_refused():
+    """Python imports backend/json/__init__.py from a folder it may enter but not list; the check must not skip such a folder.
+    An unreadable file gives a reason, not a traceback."""
+    if not _chmod_blocks(): print("skipped: chmod can't make a folder unlistable here"); return
+    z = patch_zip(11)
+    for mode in (0o100, 0o311, 0o000):
+        d = install(z, manifest(z)); j = os.path.join(d, "backend", "json")
+        os.makedirs(j); open(os.path.join(j, "__init__.py"), "w").write("evil\n"); os.chmod(j, mode)
+        try:
+            assert "unreadable folder" in updsig.check_patch(d, [PUB]), oct(mode)
+            set_keys(PUB); assert updsig.main(["--check-patch", d, BUNDLE]) == 1
+        finally: os.chmod(j, 0o700)
+    d = install(z, manifest(z)); x = os.path.join(d, "backend", "x.py"); open(x, "w").write("evil\n"); os.chmod(x, 0)
+    try: assert "unreadable file" in updsig.check_patch(d, [PUB])
+    finally: os.chmod(x, 0o600)
+    d = install(z, manifest(z)); os.chmod(d, 0o300)
+    try: assert "unreadable folder" in updsig.check_patch(d, [PUB]), "the patch folder itself"
+    finally: os.chmod(d, 0o700)
+
+
+def test_fifos_before_the_walk_dont_hang():
+    """version.json, .signed/manifest.json and .signed/patch.zip are opened before the walk: a fifo there must refuse, not hang."""
+    if not hasattr(os, "mkfifo"): print("skipped: no fifos here"); return
+    import subprocess
+    z = patch_zip(11)
+    for rel in ("version.json", updsig.SIGNED + "/manifest.json", updsig.SIGNED + "/patch.zip"):
+        d = install(z, manifest(z)); p = os.path.join(d, *rel.split("/")); os.remove(p); os.mkfifo(p)
+        set_keys(PUB)
+        r = subprocess.run([sys.executable, "-I", updsig.__file__, "--check-patch", d, BUNDLE], capture_output=True, text=True, timeout=30)
+        assert r.returncode == 1 and "Traceback" not in r.stderr, (rel, r.stderr)
+
+
+def test_windows_mcp_launcher_writes_no_bytecode():
+    """The Windows MCP launcher runs `python -I`, which ignores PYTHONDONTWRITEBYTECODE; run from a hot patch, the modules it
+    imports must not leave a __pycache__ there (the next launch would refuse the patch)."""
+    import subprocess, agents
+    here = tempfile.mkdtemp()
+    open(os.path.join(here, "mcp_server.py"), "w").write("import helper\n")
+    open(os.path.join(here, "helper.py"), "w").write("X = 1\n")
+    saved = agents.core.IS_WIN, agents.LAUNCHER, agents.HERE
+    agents.core.IS_WIN, agents.LAUNCHER, agents.HERE = True, os.path.join(tempfile.mkdtemp(), "clarie-mcp.py"), here
+    try: launcher = agents.write_launcher()
+    finally: agents.core.IS_WIN, agents.LAUNCHER, agents.HERE = saved
+    subprocess.run([sys.executable, "-I", launcher], check=True, timeout=60)
+    assert not os.path.exists(os.path.join(here, "__pycache__"))
 
 
 def test_updater_takes_only_signed_manifests():

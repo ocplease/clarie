@@ -82,8 +82,9 @@ find $R/python/lib/$PYVER/site-packages -type d -name tests -path "*/numpy/*" -p
 find $R/python/lib/$PYVER/site-packages/scipy -type d -name tests -prune -exec rm -rf {} + 2>/dev/null || true
 
 echo "· version (build $BUILD)"
-# what can only change with a full app update; anything else ships as a hot patch
-SHELL_ID=$(cat app/main.swift src/capture.swift src/overlay.swift src/asr.swift src/perms.swift src/detect.swift src/helpers-Info.plist build.sh src/AppIcon.png $REQ \
+# what can only change with a full app update; anything else ships as a hot patch. config/update-keys.txt too: the app reads
+# the update keys from its bundle only (never from a patch), so a key change must reach installed copies as a full update.
+SHELL_ID=$(cat app/main.swift src/capture.swift src/overlay.swift src/asr.swift src/perms.swift src/detect.swift src/helpers-Info.plist build.sh src/AppIcon.png $REQ config/update-keys.txt \
            <(echo "$PYVER $MIN_MACOS") | shasum -a 256 | cut -c1-16)
 printf '{"build": %s, "version": "1.0", "shell": "%s", "commit": "%s"}\n' "$BUILD" "$SHELL_ID" "$VERSION" > $R/app/version.json
 echo "  shell $SHELL_ID"

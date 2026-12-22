@@ -76,6 +76,7 @@ def write_launcher():
         "# Clarie MCP server: lets AI agents (Claude Code, Codex, Cursor...) read and update your Clarie meetings and to-dos.",
         "# Clarie rewrites this file each time it starts so it points at the installed version. Manage access in Clarie > Connect.",
         "import os, sys, runpy",
+        "sys.dont_write_bytecode = True    # -I ignores PYTHONDONTWRITEBYTECODE; a __pycache__ in a hot patch gets it refused",
         f"os.environ.update({env!r}, PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1')",
         f"sys.path.insert(0, {HERE!r})",
         f"sys.argv[0] = {os.path.join(HERE, 'mcp_server.py')!r}",
@@ -84,7 +85,7 @@ def write_launcher():
         "#!/bin/sh",
         "# Clarie MCP server: lets AI agents (Claude Code, Codex, Cursor...) read and update your Clarie meetings and to-dos.",
         "# Clarie rewrites this file each time it starts so it points at the installed version. Manage access in Clarie > Connect.",
-        "unset PYTHONPATH PYTHONHOME",
+        "unset PYTHONPATH PYTHONHOME PYTHONPYCACHEPREFIX",
         "export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 " + " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items()),
         f"exec {shlex.quote(sys.executable)} {shlex.quote(os.path.join(HERE, 'mcp_server.py'))} \"$@\"", ""])
     try:

@@ -9,3 +9,4 @@
 #   2. put the public key it prints on a line below, commit, and ship a full release
 #   3. publish with UPDATE_SIGNING_KEY=~/clarie-update-key.txt ./publish.sh   (it signs latest.json / latest-windows.json)
 # To rotate: list the new key next to the old one, ship it, then sign with the new key and remove the old one later.
+53cafb86a4cc9eee30a34e18c06cc4b155ee53c22964ac2b824140dab8d86a33

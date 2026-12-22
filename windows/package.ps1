@@ -93,7 +93,8 @@ Step "version (build $Build)"
 # what can only change with a full update. Line endings are normalized so every checkout hashes the same.
 $shellFiles = @(Get-ChildItem windows\shell -File | Where-Object { $_.Extension -in '.cs', '.csproj', '.manifest', '.config', '.ico' }) +
               @(Get-ChildItem windows\helpers -File -Recurse | Where-Object { $_.Extension -in '.py', '.txt' -and $_.FullName -notmatch '__pycache__' }) +
-              @(Get-Item windows\requirements.txt, windows\requirements.lock)
+              @(Get-Item windows\requirements.txt, windows\requirements.lock) +
+              @(Get-Item config\update-keys.txt)     # read from the install only, never from a patch: a key change needs the full update
 # Not installer.iss or this script: they decide how the files get there, not what runs, and a fix to either shouldn't turn
 # the next release into a 150 MB update for everyone. If a change here alters what is bundled outside app\ (another native
 # file, another Python), raise $ShellEpoch so installed copies take the full update.

@@ -7,6 +7,8 @@ import hashlib, http.server, io, json, os, sys, tempfile, threading, time, urlli
 os.environ["MP_DATA"] = tempfile.mkdtemp()
 os.environ["MP_UPDATE_URL"] = "https://127.0.0.1:9/updates/latest.json"        # nothing listens there: the backend can't get through
 os.environ["MP_TOKEN"] = "test-token"
+os.environ["MP_BUNDLE_DIR"] = tempfile.mkdtemp()   # a bundle that lists no update key (not the repo's config/): signing is
+                                                   # tests/test_signed_updates.py's job, these manifests are unsigned
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
 import core, server, updater
 
