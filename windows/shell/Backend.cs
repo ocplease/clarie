@@ -44,7 +44,7 @@ namespace Clarie
             if (Paths.IsPackaged)
             {
                 env["PYTHONDONTWRITEBYTECODE"] = "1"; env["PYTHONNOUSERSITE"] = "1";
-                env.Remove("PYTHONPATH"); env.Remove("PYTHONHOME");
+                env.Remove("PYTHONPATH"); env.Remove("PYTHONHOME"); env.Remove("PYTHONPYCACHEPREFIX");   // a cache prefix is read even with DONTWRITEBYTECODE
             }
             string url = Credentials.Get("gateway_url"), tok = Credentials.Get("gateway_token"), key = Credentials.Get("api_key");
             if (url != "" && tok != "") { env["ANTHROPIC_BEDROCK_BASE_URL"] = url; env["AWS_BEARER_TOKEN_BEDROCK"] = tok; }

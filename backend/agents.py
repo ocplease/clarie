@@ -85,7 +85,7 @@ def write_launcher():
         "#!/bin/sh",
         "# Clarie MCP server: lets AI agents (Claude Code, Codex, Cursor...) read and update your Clarie meetings and to-dos.",
         "# Clarie rewrites this file each time it starts so it points at the installed version. Manage access in Clarie > Connect.",
-        "unset PYTHONPATH PYTHONHOME",
+        "unset PYTHONPATH PYTHONHOME PYTHONPYCACHEPREFIX",
         "export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 " + " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items()),
         f"exec {shlex.quote(sys.executable)} {shlex.quote(os.path.join(HERE, 'mcp_server.py'))} \"$@\"", ""])
     try:

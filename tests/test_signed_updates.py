@@ -117,6 +117,34 @@ def test_planted_bytecode_is_refused():
     assert updsig.check_patch(d, []) == "", "signing off: as before"
 
 
+def test_links_and_odd_names_are_refused():
+    """os.walk lists a linked directory but doesn't enter it: a link must refuse the patch, whatever it is called (a planted
+    __PYCACHE__ is the cache Python reads on a case-insensitive disk; backend/json would shadow the json module)."""
+    z = patch_zip(11, {"backend/core.py": "X = 1\n"})
+    outside = tempfile.mkdtemp()
+    open(os.path.join(outside, "core.cpython-312.pyc"), "wb").write(b"\0" * 16)
+    open(os.path.join(outside, "__init__.py"), "w").write("evil\n")
+    for rel in ("backend/__PYCACHE__", "backend/__pycache__", "backend/json", "web/x"):
+        d = install(z, manifest(z))
+        os.symlink(outside, os.path.join(d, rel), target_is_directory=True)
+        why = updsig.check_patch(d, [PUB])
+        assert why, rel
+        assert "link" in why or "bytecode" in why, (rel, why)
+    d = install(z, manifest(z)); os.symlink(os.path.join(d, "backend", "core.py"), os.path.join(d, "backend", "core2.py"))
+    assert "link" in updsig.check_patch(d, [PUB]), "a file link too"
+    d = install(z, manifest(z)); os.symlink(os.path.join(outside, "nowhere"), os.path.join(d, "backend", "gone"))
+    assert "link" in updsig.check_patch(d, [PUB]), "a dangling link"
+    for rel in ("backend/__PyCache__/x.txt", "backend/CORE.PYC", "backend/core.Pyo"):
+        d = install(z, manifest(z))
+        os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+        try: open(os.path.join(d, rel), "x").write("x")
+        except FileExistsError: continue
+        assert "bytecode" in updsig.check_patch(d, [PUB]), rel
+    if hasattr(os, "mkfifo"):
+        d = install(z, manifest(z)); os.mkfifo(os.path.join(d, "backend", "pipe"))
+        assert "special file" in updsig.check_patch(d, [PUB]), "a fifo would block the hash"
+
+
 def test_windows_mcp_launcher_writes_no_bytecode():
     """The Windows MCP launcher runs `python -I`, which ignores PYTHONDONTWRITEBYTECODE; run from a hot patch, the modules it
     imports must not leave a __pycache__ there (the next launch would refuse the patch)."""

@@ -23,7 +23,7 @@ writes the UPDATE_SIGNING_KEY repository secret (the key file's content) to a te
 
 Ed25519 here is the RFC 8032 reference algorithm in pure Python (the bundled Python has no crypto package). Verifying takes a few
 milliseconds; signing (release machines only) is not constant-time, which doesn't matter for an offline key."""
-import hashlib, json, os, sys, zipfile
+import hashlib, json, os, stat, sys, zipfile
 
 # ------------------------------------------------------------------ Ed25519 (RFC 8032, section 5.1 / 6)
 _p = 2 ** 255 - 19
@@ -165,6 +165,17 @@ def _sha256_file(path):
     return h.hexdigest()
 
 
+def _not_plain(p):
+    """Why entry p (from os.walk) can't be part of a patch, or "": links, junctions and other reparse points, fifos, devices.
+    os.walk lists a linked directory but never enters it, so a link would bring in files the check never sees."""
+    try: st = os.lstat(p)
+    except OSError as e: return f"unreadable entry in the patch: {p} ({e.strerror})"
+    if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & 0x400:      # FILE_ATTRIBUTE_REPARSE_POINT (Windows)
+        return f"link in the patch: {p}"
+    if not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)): return f"special file in the patch: {p}"
+    return ""
+
+
 def check_patch(patch_dir, keys):
     """"" when the patch folder holds exactly the files of a signed patch zip (or signing is off), else why not."""
     if not keys: return ""
@@ -191,13 +202,18 @@ def check_patch(patch_dir, keys):
         dirs[:] = [d for d in dirs if not (rel_root == "." and d == SIGNED)]
         # Python would run a planted __pycache__/x.cpython-3xx.pyc in place of the signed x.py (a pyc whose recorded source
         # size and mtime match is used without reading the source). Nothing legitimate writes bytecode here: the release zips
-        # leave it out and the shells run the backend with PYTHONDONTWRITEBYTECODE. So any bytecode refuses the patch.
+        # leave it out and the shells run the backend with PYTHONDONTWRITEBYTECODE. So any bytecode refuses the patch. Names
+        # compare case-insensitively: on APFS and NTFS __PYCACHE__ is the folder Python reads.
         for d in dirs:
-            if d == "__pycache__": return f"bytecode cache in the patch: {os.path.join(root, d)}"
+            p = os.path.join(root, d)
+            if d.lower() == "__pycache__": return f"bytecode cache in the patch: {p}"
+            why = _not_plain(p)
+            if why: return why
         for f in files:
             p = os.path.join(root, f)
-            if f.endswith((".pyc", ".pyo")): return f"bytecode in the patch: {p}"
-            if os.path.islink(p): return f"link in the patch: {p}"
+            if f.lower().endswith((".pyc", ".pyo")): return f"bytecode in the patch: {p}"
+            why = _not_plain(p)
+            if why: return why
             rel = os.path.relpath(p, patch_dir).replace(os.sep, "/")
             found[rel] = _sha256_file(p)
     if found != expected:

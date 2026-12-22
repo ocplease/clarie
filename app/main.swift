@@ -49,8 +49,15 @@ func patchIsSigned() -> Bool {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: bundledPython)
     p.arguments = ["-I", bundledDir + "/backend/updsig.py", "--check-patch", patchDir, bundledDir]
-    p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-    do { try p.run(); p.waitUntilExit(); return p.terminationStatus == 0 } catch { return false }
+    let err = Pipe()
+    p.standardOutput = FileHandle.nullDevice; p.standardError = err
+    do {
+        try p.run()
+        let why = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        p.waitUntilExit()
+        if p.terminationStatus != 0 { NSLog("Clarie: %@", why.isEmpty ? "hot patch refused (exit \(p.terminationStatus))" : why) }   // the patch is deleted next
+        return p.terminationStatus == 0
+    } catch { NSLog("Clarie: hot patch check failed: %@", error.localizedDescription); return false }
 }
 /// Directory the backend runs from: the hot patch when it applies, else the bundle (packaged) or the repo (dev).
 func backendDir() -> String {
@@ -184,7 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         var env = ProcessInfo.processInfo.environment
         env["MP_PORT"] = String(port); env["PYTHONUNBUFFERED"] = "1"; env["MP_TOKEN"] = apiToken
         if isPackaged { env["MP_BIN"] = bundledDir + "/bin"; env["MP_APP_BUNDLE"] = Bundle.main.bundlePath; env["MP_BUNDLE_DIR"] = bundledDir }   // native helpers and update keys always come from the bundle
-        if isPackaged { env["PYTHONDONTWRITEBYTECODE"] = "1"; env["PYTHONNOUSERSITE"] = "1"; env.removeValue(forKey: "PYTHONPATH"); env.removeValue(forKey: "PYTHONHOME") }
+        if isPackaged { env["PYTHONDONTWRITEBYTECODE"] = "1"; env["PYTHONNOUSERSITE"] = "1"; env.removeValue(forKey: "PYTHONPATH"); env.removeValue(forKey: "PYTHONHOME"); env.removeValue(forKey: "PYTHONPYCACHEPREFIX") }   // a cache prefix is read even with DONTWRITEBYTECODE
         let url = Keychain.get("gateway_url"), tok = Keychain.get("gateway_token"), key = Keychain.get("api_key")
         if !url.isEmpty && !tok.isEmpty { env["ANTHROPIC_BEDROCK_BASE_URL"] = url; env["AWS_BEARER_TOKEN_BEDROCK"] = tok }
         if !key.isEmpty { env["ANTHROPIC_API_KEY"] = key }
