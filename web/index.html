@@ -850,17 +850,20 @@ Object.assign(I18N.zh,{asrOpt:'实时字幕',asr_cloud:'云端',asr_local:'这�
  asrCloudNote:'云端识别,快且准;只计说话时间,每小时 15 额度',asrLocalNote:'在这台电脑上识别,免费',asrLocalSlow:'在这台电脑上识别,免费;这台电脑可能跟不上语速',
  asrOffNote:'只录制;会后生成完整字幕和纪要',asrOffWait:'实时字幕已关闭,录制进行中;会后生成完整字幕和纪要。',cloudLive:'云端实时字幕(每小时 15 额度)',
  asrStop_INSUFFICIENT_CREDITS:'额度用完了,云端实时字幕已停止。录制继续,会后会生成完整字幕和纪要。',asrStop_PLAN_REQUIRED:'云端实时字幕需要 Pro 或 Max。录制继续,会后会生成完整字幕和纪要。',
- asrStop_NETWORK:'连不上云端识别,实时字幕已停止。录制继续,会后会生成完整字幕和纪要。'});
+ asrStop_NETWORK:'连不上云端识别,实时字幕已停止。录制继续,会后会生成完整字幕和纪要。',
+ ltNote_AGENT_FALLBACK:'本机 AI 助手暂时没有响应,实时翻译先改用备用模型,稍后会再试本机助手。',ltNote_AGENT_DOWN:'本机 AI 助手暂时没有响应,实时翻译可能变慢或缺失。录制继续,会后会生成完整字幕和纪要。'});
 Object.assign(I18N.en,{asrOpt:'Live subtitles',asr_cloud:'Cloud',asr_local:'This computer',asr_off:'Off',
  asrCloudNote:'Cloud recognition: fast and accurate. Only speech counts: 15 credits an hour',asrLocalNote:'Recognized on this computer, free',asrLocalSlow:'Recognized on this computer, free; this computer may fall behind the speakers',
  asrOffNote:'Record only; full subtitles and minutes after the meeting',asrOffWait:'Live subtitles are off; recording. Full subtitles and minutes come after the meeting.',cloudLive:'Cloud live subtitles (15 credits/hour)',
  asrStop_INSUFFICIENT_CREDITS:'Out of credits, so cloud live subtitles stopped. Recording continues; full subtitles and minutes come after the meeting.',asrStop_PLAN_REQUIRED:'Cloud live subtitles need Pro or Max. Recording continues; full subtitles and minutes come after the meeting.',
- asrStop_NETWORK:'Can’t reach cloud recognition, so live subtitles stopped. Recording continues; full subtitles and minutes come after the meeting.'});
+ asrStop_NETWORK:'Can’t reach cloud recognition, so live subtitles stopped. Recording continues; full subtitles and minutes come after the meeting.',
+ ltNote_AGENT_FALLBACK:'Your AI agent on this computer isn’t responding, so live translation uses the backup model for now. It will try your agent again shortly.',ltNote_AGENT_DOWN:'Your AI agent on this computer isn’t responding, so live translation may be slow or missing. Recording continues; full subtitles and minutes come after the meeting.'});
 Object.assign(I18N.ja,{asrOpt:'リアルタイム字幕',asr_cloud:'クラウド',asr_local:'このコンピュータ',asr_off:'オフ',
  asrCloudNote:'クラウド認識:速くて正確。発話時間のみ、1時間15クレジット',asrLocalNote:'このコンピュータで認識(無料)',asrLocalSlow:'このコンピュータで認識(無料)。発話に追いつかない場合があります',
  asrOffNote:'録画のみ。会議後に字幕と議事録を作成',asrOffWait:'リアルタイム字幕はオフです。録画中。会議後に字幕と議事録を作成します。',cloudLive:'クラウドのリアルタイム字幕(1時間15クレジット)',
  asrStop_INSUFFICIENT_CREDITS:'クレジットがなくなったため、クラウド字幕を停止しました。録画は続きます。会議後に字幕と議事録を作成します。',asrStop_PLAN_REQUIRED:'クラウドのリアルタイム字幕には Pro または Max が必要です。録画は続きます。会議後に字幕と議事録を作成します。',
- asrStop_NETWORK:'クラウド認識に接続できないため、字幕を停止しました。録画は続きます。会議後に字幕と議事録を作成します。'});
+ asrStop_NETWORK:'クラウド認識に接続できないため、字幕を停止しました。録画は続きます。会議後に字幕と議事録を作成します。',
+ ltNote_AGENT_FALLBACK:'このコンピュータの AI エージェントが応答しないため、リアルタイム翻訳は一時的に予備のモデルを使います。しばらくしてからエージェントを再度試します。',ltNote_AGENT_DOWN:'このコンピュータの AI エージェントが応答しないため、リアルタイム翻訳が遅れたり抜けたりすることがあります。録画は続きます。会議後に字幕と議事録を作成します。'});
 Object.assign(I18N.zh,{byDate:'按日期',byProject:'按项目',notForMe:'与我无关',fFollow:'跟进',fOther:'其他',fEmpty:'目前没有需要你处理的待办。',
  fPicking:'Clarie 正在整理 {0} 项新待办…',fErr:'暂时无法整理待办:{0}',
  fGuess:'Clarie 认为你是',fYes:'是的',fAdjust:'修改',fReading:'Clarie 正在阅读你的会议,了解你的角色和你负责的事,之后这里只显示需要你处理的待办。',
@@ -1107,14 +1110,16 @@ function recCtl(m){const p=m.status==='paused';
 // The newest sentence sits in one "now" card (the words being spoken, then their translation);
 // everything before it is a plain transcript below, newest first.
 const ASR_STOP={},ASR_WHY={};    // meeting id -> why cloud live subtitles stopped (live.py live_asr_stopped), and the failed step (cloudasr._why)
+const LT_NOTE={};               // meeting id -> the user's own agent can't keep up with live translation (liveagent.py notice; no agent named)
 function livePanel(){const cs=(st.live_cues||[]).slice(-40).reverse(),on=st.live_translate!==false;
  const lm=st.sessions.find(m=>m.id===st.live_sid)||{},stop=ASR_STOP[st.live_sid],asrOff=lm.live_asr==='off'||!!stop;
  const cur=partial?{orig:partial,zh:null}:cs[0],rest=partial?cs:cs.slice(1);
  const dots=`<span class="lvdots">${[0,-200,-400].map(d=>`<i style="${phase(d)}"></i>`).join('')}</span>`;
  const hasZ=c=>(on||c.zh)&&c.zh!=='';
  const note=stop?`<div class="lvnote">${esc(t('asrStop_'+(['INSUFFICIENT_CREDITS','PLAN_REQUIRED'].includes(stop)?stop:'NETWORK')))}${(why=>why?` <span class="why">(${esc(why)})</span>`:'')(stop==='NETWORK'?ASR_WHY[st.live_sid]:['INSUFFICIENT_CREDITS','PLAN_REQUIRED'].includes(stop)?'':stop)}</div>`:'';
+ const ltn=LT_NOTE[st.live_sid]&&on?`<div class="lvnote">${esc(t('ltNote_'+LT_NOTE[st.live_sid]))}</div>`:'';
  const now=(!cur?`<div class="wait">${t(asrOff?'asrOffWait':'waiting')}</div>`
-  :`<div class="o">${esc(cur.orig)}</div>${hasZ(cur)?`<div class="z">${cur.zh?esc(cur.zh):dots}</div>`:''}`)+note;
+  :`<div class="o">${esc(cur.orig)}</div>${hasZ(cur)?`<div class="z">${cur.zh?esc(cur.zh):dots}</div>`:''}`)+note+ltn;
  return `<div class="lvnow ${cur&&!hasZ(cur)?'solo':''}">${now}</div>
  ${liveOpen&&rest.length?`<div class="lvlist">${rest.map(c=>`<div class="lvrow ${hasZ(c)?'':'solo'}"><span class="ts">${mm(c.t0)}</span><div class="tx"><div class="o">${esc(c.orig)}</div>${hasZ(c)?`<div class="z">${esc(c.zh||'…')}</div>`:''}</div></div>`).join('')}</div>`:''}`}
 function renderMain(){renderDock();renderTop();if(view==='home')return renderHome();if(view==='connect')return renderConnect();if(view==='billing')return renderBilling();if(view==='settings')return renderSettings();const m=st.sessions.find(s=>s.id===sel);if(!m){view='home';return renderHome()}
@@ -1466,7 +1471,7 @@ function renderSettings(){$('res').style.display='none';if(!setLoaded)loadSettin
   srow('people',t('scrSpk'),t('scrSpkSub'),ssw('setScreenSpk(this.checked)',st.screen_speakers!==false))+`</div>`;
  const es=(CENG&&CENG.engines)||[],eopt=e=>[e.id,e.name+(e.available?'':` (${t(e.local?'notInstalled':'needSignIn')})`),!e.available];
  // who does the AI work after meetings (backend core.work_engine): the user's own agent (their account, no credits) or Clarie's model
- if(es.length)h+=`<div class="sgh">${t('sWork')}</div><div class="sgc">`+srow('agent',t('workHead'),t('workSub'),ssel('setWork(this.value)',es.map(eopt),CENG.work||''))+`</div>`;
+ if(es.length)h+=`<div class="sgh">${t('sWork')}</div><div class="sgc">`+srow('agent',t('workHead'),t(((es.find(e=>e.id===CENG.work)||{}).local&&!(es.find(e=>e.id===CENG.work)||{}).live)?'workSubOnce':'workSub'),ssel('setWork(this.value)',es.map(eopt),CENG.work||''))+`</div>`;
  h+=`<div class="sgh">${t('sAsk')}</div><div class="sgc">`+
   srow('agent',t('engHead'),t('engSub'),es.length?ssel('setEngine(this.value)',es.map(eopt),CENG.current):'')+
   srow('mem',t('memTitle'),t('memSub'),ssw('memToggle(this.checked)',!!(MEM&&MEM.enabled))+memBox(),'wrap')+`</div>`;
@@ -1558,6 +1563,7 @@ es.onmessage=e=>{const ev=JSON.parse(e.data);const k=ev.ev;
  if(k==='note_generating'){if(detail&&detail.meta.id===ev.session){detail.notes_generating=true;renderMain()}return}
  if(k==='note_generated'){if(!ev.error&&detail&&detail.meta.id===ev.session)tab='minutes';refresh(true);return}
  if(k==='focus'){if(view==='home')loadTodos();else if(view==='settings')loadFocus().then(()=>{if(!document.activeElement?.classList.contains('sin'))renderSettings()});return}   // Clarie learned about the user / sorted to-dos (focus.py)
+ if(k==='live_translate_notice'){if(ev.code)LT_NOTE[ev.session]=ev.code;else delete LT_NOTE[ev.session];if(sel===ev.session||view==='home')renderMain();return}
  if(k==='live_asr_stopped'){ASR_STOP[ev.session]=ev.code;ASR_WHY[ev.session]=ev.why||'';if(AUTH.user)loadProfile();if(sel===ev.session||view==='home')renderMain();return}
  if(k==='todo_sync'){if(ev.error)SYNC_ERR[ev.session]=ev.error;refresh(true);return}   // a meeting updated earlier to-dos (todo_sync.py)
  if(k==='update'){onUpdate(ev.update);return}
@@ -1597,17 +1603,20 @@ Object.assign(I18N.ja,{ac_remember:'記憶しました:{0}',ac_forget:'忘れま
 // e_AGENT_SIGNIN_<ID>: a meeting whose agent isn't signed in (localagent.AgentLogin), with the command that signs in
 const AGENT_LOGINS={CLAUDE_CODE:['Claude Code','claude auth login'],CODEX:['Codex','codex login'],GEMINI:['Gemini CLI','gemini'],CURSOR:['Cursor','cursor-agent login'],
  OPENCODE:['OpenCode','opencode auth login'],KIMI:['Kimi Code','kimi login'],COPILOT:['GitHub Copilot','copilot login']};
-Object.assign(I18N.zh,{sWork:'会议处理',workHead:'由谁处理会议',workSub:'会后写纪要、翻译字幕、从会议画面识别发言人、整理笔记和更新待办。选你自己的智能体时用你自己的账户,不消耗 Clarie 额度,也不需要登录 Clarie;录制中的实时字幕仍由 Clarie 提供',
+Object.assign(I18N.zh,{sWork:'会议处理',workHead:'由谁处理会议',workSub:'会后写纪要、翻译字幕、从会议画面识别发言人、整理笔记和更新待办。选你自己的智能体时用你自己的账户,不消耗 Clarie 额度,也不需要登录 Clarie;录制中的实时字幕翻译也交给它;它没有及时响应时,改用 Clarie 的模型(如果有)',
+ workSubOnce:'会后写纪要、翻译字幕、从会议画面识别发言人、整理笔记和更新待办。选你自己的智能体时用你自己的账户,不消耗 Clarie 额度,也不需要登录 Clarie。这个智能体每次都要重新启动,跟不上实时字幕:录制中的实时翻译由 Clarie 的模型完成(登录 Clarie 时会使用额度);没有 Clarie 的模型时才交给它,会慢一些',
  agentSignin:'{0} 还没有登录:在「终端」运行 {1},然后点「重新处理」。也可以在「设置 → 由谁处理会议」里换一个。'});
 Object.assign(I18N.zh,{sYou:'你',sGeneral:'通用',sAsk:'问 Clarie',sAccount:'账户',sData:'数据与共享',langSub:'界面语言;新会议的纪要也会先用这种语言生成',
  engSub:'在会议页提问时由哪个智能体回答',planRow:'方案与额度',planSub:'处理会议按时长消耗额度',planNone:'登录后查看方案和额度',accRow:'AI 智能体访问',accSub:'已连接的智能体(Claude Code、Codex 等)可以对你的会议做什么',
  dataRow:'会议文件',dataSub:'录制、逐字稿和纪要都保存在这台 Mac 上',archRow:'纪要归档',archSub:'每场会议的 Markdown 纪要和字幕副本',notInstalled:'未安装',needSignIn:'需要登录'});
-Object.assign(I18N.en,{sWork:'Meeting processing',workHead:'Who processes meetings',workSub:'Writes the minutes, translates subtitles, reads speakers from the meeting window, tidies notes and keeps to-dos up to date after each meeting. Your own agent uses your own account: no Clarie credits and no Clarie sign-in. Live subtitles still come from Clarie',
+Object.assign(I18N.en,{sWork:'Meeting processing',workHead:'Who processes meetings',workSub:'Writes the minutes, translates subtitles, reads speakers from the meeting window, tidies notes and keeps to-dos up to date after each meeting. Your own agent uses your own account: no Clarie credits and no Clarie sign-in. It also translates live subtitles during the meeting; when it doesn’t answer in time, Clarie’s model does (if available)',
+ workSubOnce:'Writes the minutes, translates subtitles, reads speakers from the meeting window, tidies notes and keeps to-dos up to date after each meeting. Your own agent uses your own account: no Clarie credits and no Clarie sign-in. This agent starts afresh for every request, too slow for live subtitles: during the meeting Clarie’s model translates them (this uses Clarie credits when you’re signed in to Clarie); only without Clarie’s model does this agent do it, more slowly',
  agentSignin:'{0} isn’t signed in: run {1} in Terminal, then click Reprocess. Or pick another in Settings → Who processes meetings.'});
 Object.assign(I18N.en,{sYou:'You',sGeneral:'General',sAsk:'Ask Clarie',sAccount:'Account',sData:'Data & sharing',langSub:'The interface language; new meetings get their minutes in it first',
  engSub:'Who answers when you ask about a meeting',planRow:'Plan & credits',planSub:'Processing a meeting uses credits by its length',planNone:'Sign in to see your plan and credits',accRow:'AI agent access',accSub:'What connected agents (Claude Code, Codex…) may do with your meetings',
  dataRow:'Meeting files',dataSub:'Recordings, transcripts and minutes are stored on this Mac',archRow:'Minutes archive',archSub:'A Markdown copy of each meeting’s minutes and subtitles',notInstalled:'not installed',needSignIn:'sign in needed'});
-Object.assign(I18N.ja,{sWork:'会議の処理',workHead:'会議を処理するエージェント',workSub:'会議後の議事録作成・字幕翻訳・会議画面からの発言者の読み取り・メモの整理・To-do の更新を行います。ご自身のエージェントならご自身のアカウントで動き、Clarie のクレジットも Clarie へのログインも不要です。録画中のリアルタイム字幕は引き続き Clarie が担当します',
+Object.assign(I18N.ja,{sWork:'会議の処理',workHead:'会議を処理するエージェント',workSub:'会議後の議事録作成・字幕翻訳・会議画面からの発言者の読み取り・メモの整理・To-do の更新を行います。ご自身のエージェントならご自身のアカウントで動き、Clarie のクレジットも Clarie へのログインも不要です。録画中のリアルタイム字幕の翻訳も担当します。応答が間に合わないときは Clarie のモデル(利用できる場合)が代わりに翻訳します',
+ workSubOnce:'会議後の議事録作成・字幕翻訳・会議画面からの発言者の読み取り・メモの整理・To-do の更新を行います。ご自身のエージェントならご自身のアカウントで動き、Clarie のクレジットも Clarie へのログインも不要です。このエージェントは毎回起動し直すため、リアルタイム字幕には間に合いません。録画中の翻訳は Clarie のモデルが行います(Clarie にログインしている場合はクレジットを使います)。Clarie のモデルがないときだけこのエージェントが翻訳し、遅くなります',
  agentSignin:'{0} にログインしていません。ターミナルで {1} を実行してから「再処理」を押してください。「設定 → 会議を処理するエージェント」で変更することもできます。'});
 Object.assign(I18N.ja,{sYou:'あなた',sGeneral:'一般',sAsk:'Clarie に質問',sAccount:'アカウント',sData:'データと共有',langSub:'画面の言語。新しい会議の議事録もまずこの言語で作成されます',
  engSub:'会議について質問したときに回答するエージェント',planRow:'プランとクレジット',planSub:'会議の処理には長さに応じてクレジットを使います',planNone:'ログインするとプランとクレジットを確認できます',accRow:'AI エージェントのアクセス',accSub:'連携したエージェント(Claude Code、Codex など)が会議に対してできること',
@@ -1675,7 +1684,7 @@ function actChip(a){const mem=a.kind==='remember'||a.kind==='forget',k={add:'ac_
  const txt=t(k,a.item||''),go=!mem&&a.session&&st.sessions.some(s=>s.id===a.session)?`onclick="actGo('${esc(a.session)}','${a.kind==='meeting'?'minutes':'todo'}')"`:(mem?`onclick="openSettings()"`:'');
  return `<span class="cchip ${mem?'mem':''} ${go?'go':''}" ${go} title="${esc(txt)}">${mem?CICON.mem:ICON.check}<span>${esc(txt)}</span></span>`}
 function actGo(sid,tb){if(sel===sid){setTab(tb);$('res').scrollIntoView({behavior:'smooth',block:'start'})}else pick(sid,tb)}
-let CENG=null,cengLoading=false;   // {engines:[{id,name,local,available,login,tools}], current}: who answers (backend/chat.py engines())
+let CENG=null,cengLoading=false;   // {engines:[{id,name,local,available,login,tools,live}], current}: who answers (backend/chat.py engines())
 async function loadEngines(){if(cengLoading)return;cengLoading=true;try{CENG=await api('/api/chat_engines');if(st)st.work=CENG.work}catch(e){}cengLoading=false;drawEng()}
 const engName=id=>((CENG&&CENG.engines||[]).find(e=>e.id===id)||{}).name||(id==='clarie'?'Clarie':id||'');
 const engLogo=id=>`<span class="englogo">${id==='clarie'?'<img src="/static/logo.png" alt="">':AGI[id]()}</span>`;

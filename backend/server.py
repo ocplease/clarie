@@ -499,8 +499,10 @@ class H(http.server.BaseHTTPRequestHandler):
                                            "live_asr": live_asr_choice(), "local_asr_fast": core.live_local_fast(), "live_engine": core.live_asr_engine(),
                                            "archive": core.ARCHIVE, "data": core.DATA, "platform": "windows" if core.IS_WIN else "mac"})
             if p == "/api/llm_test":
+                # checks Clarie's model / your own endpoint (builtin=True), not the user's agent, which would otherwise take
+                # live-model requests (liveagent.py)
                 try:
-                    core.llm("Reply with OK.", "ping", model=core.LIVE_MODEL, max_tokens=8, effort="low", retries=1); return self.send_json({"ok": True, "mode": core.llm_mode()})
+                    core.llm("Reply with OK.", "ping", model=core.LIVE_MODEL, max_tokens=8, effort="low", retries=1, builtin=True); return self.send_json({"ok": True, "mode": core.llm_mode()})
                 except core.CreditError: return self.send_json({"ok": False, "error": "INSUFFICIENT_CREDITS"})
                 except Exception as e:
                     core.log("model check failed:", e); return self.send_json({"ok": False, "error": core.user_error(e)})
