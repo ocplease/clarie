@@ -224,17 +224,17 @@ h2{font-size:var(--fs-body);margin:0 0 10px}h3{font-size:var(--fs-label);margin:
 .vw i{width:3px;height:3px;border-radius:1.5px;background:currentColor;transition:height .12s ease-out}
 .wave{display:inline-flex;align-items:center;gap:2px;height:14px;flex:none}.wave i{width:2.5px;height:100%;border-radius:2px;background:var(--acc);animation:wave 1.2s ease-in-out infinite}
 @keyframes wave{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
-/* record / resume control beside the Ask box (Granola's voice button): one soft pill, bars + up-chevron, then stop or Resume */
-.recctl{display:inline-flex;align-items:center;gap:12px;height:56px;padding:0 18px 0 16px;border:.5px solid var(--line);border-radius:28px;background:var(--card);box-shadow:0 4px 16px #0000001a}
-#askRec{flex:none;display:flex}#askRec:empty{display:none}.dockin.open .recctl{box-shadow:none;height:48px}
+/* record / resume control in the Ask box's toolbar: one soft pill, bars + up-chevron, then stop or Resume */
+.recctl{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 8px 0 10px;border-radius:14px;background:var(--chip)}
+#askRec{flex:none;display:flex}#askRec:empty{display:none}
 .recctl button{all:unset;display:inline-flex;align-items:center;cursor:pointer;color:var(--mut);border-radius:8px}.recctl button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.recctl .rcl{gap:3px;height:32px}.recctl .rcl:hover{color:var(--ink)}
+.recctl .rcl{gap:3px;height:28px}.recctl .rcl:hover{color:var(--ink)}
 .recctl .rcl .chev{width:12px;height:12px;stroke-width:2;transition:transform .15s;transform:rotate(180deg)}.recctl .rcl.shut .chev{transform:rotate(90deg)}
 .recctl .vw{height:20px;color:#72bf3a}.recctl.paused .vw{color:var(--mut)}
 /* paused: a still, grey wave (Figma's "Resume" state) */
 .paused .vw i{transition:none}.paused .vw i:nth-child(1),.paused .vw i:nth-child(5){height:4px!important}.paused .vw i:nth-child(2),.paused .vw i:nth-child(4){height:8px!important}.paused .vw i:nth-child(3){height:12px!important}
-.recctl .rcs{width:24px;height:24px;justify-content:center}.recctl .rcs i{width:16px;height:16px;border-radius:4px;background:var(--mut);transition:background .15s}.recctl .rcs:hover i{background:var(--rec)}.recctl .rcs:disabled{opacity:.5;cursor:default}
-.recctl .rcr{height:32px;color:var(--acc);font-size:var(--fs-body);font-weight:500;letter-spacing:var(--tr-body)}.recctl .rcr:hover{filter:brightness(.85)}
+.recctl .rcs{width:20px;height:20px;justify-content:center}.recctl .rcs i{width:12px;height:12px;border-radius:3px;background:var(--mut);transition:background .15s}.recctl .rcs:hover i{background:var(--rec)}.recctl .rcs:disabled{opacity:.5;cursor:default}
+.recctl .rcr{height:28px;color:var(--acc);font-size:var(--fs-label);font-weight:500;letter-spacing:var(--tr-body)}.recctl .rcr:hover{filter:brightness(.85)}
 .lvnow{background:var(--card);border:.5px solid var(--line);border-radius:20px;padding:20px 24px;margin-bottom:18px;min-height:108px;display:flex;flex-direction:column;justify-content:center;gap:6px}
 .lvnow .o{color:var(--mut);font-size:var(--fs-label);line-height:1.5}.lvnow .z{font-size:22px;line-height:1.4;font-weight:600;letter-spacing:var(--tr-body)}
 .lvnow.solo .o{color:var(--ink);font-size:20px;line-height:1.45;font-weight:500;letter-spacing:var(--tr-body)}
@@ -493,28 +493,30 @@ label{display:block;margin:8px 0 3px;color:var(--mut);font-size:var(--fs-micro)}
 /* Ask Clarie: the "Ask anything" bar at the bottom of a meeting, opening into a conversation about it (backend/chat.py) */
 :root{--bub:#e2e8c6;--recipe:#c9d4f6;--recipe-ink:#2c3e8f}
 @media(prefers-color-scheme:dark){:root{--bub:#343b24;--recipe:#2f3a63;--recipe-ink:#c9d4f6}}
-.mainwrap{position:relative}body.hasdock main{padding-bottom:120px}
+.mainwrap{position:relative}body.hasdock main{padding-bottom:150px}
 .dock{position:absolute;left:0;right:0;bottom:18px;padding:0 28px;pointer-events:none;z-index:6;display:none}.dock.on{display:block}
 .dockin{max-width:860px;margin:0 auto;pointer-events:auto;display:flex;flex-direction:column}
-.askrow{display:flex;align-items:flex-end;gap:10px}
-.askv{flex:none;width:56px;height:56px;border-radius:28px;border:.5px solid var(--line);background:var(--card);color:var(--ink);display:flex;align-items:center;justify-content:center;gap:3px;padding:0;box-shadow:0 4px 16px #0000001a}
-.askv:hover{border-color:var(--mut2)}.askv .i{width:18px;height:18px}.askv .chev{width:11px;height:11px;transform:rotate(180deg);color:var(--mut)}
-.askbox{flex:1;min-width:0;display:flex;align-items:flex-end;gap:8px;min-height:56px;padding:9px 9px 9px 20px;border-radius:28px;border:.5px solid var(--line);background:var(--card);box-shadow:0 4px 16px #0000001a}
-.askbox:focus-within{border-color:var(--mut2)}
-.askbox textarea{flex:1;min-width:0;border:0;outline:0;resize:none;background:none;color:var(--ink);font:var(--fs-body)/1.5 inherit;letter-spacing:var(--tr-body);padding:7px 0;max-height:160px;height:38px}
+/* the input, after Orca's chat composer: one card with the text on top and a toolbar below it — what to ask on the left, who answers and Send on the right */
+.askbox{display:flex;flex-direction:column;padding:6px;border-radius:14px;border:1px solid var(--line);background:var(--card);box-shadow:0 1px 2px #0000000d,0 4px 16px #00000014;cursor:text}
+.askbox textarea{display:block;width:100%;border:0;outline:0;resize:none;background:none;color:var(--ink);font-family:inherit;font-size:14px;line-height:20px;letter-spacing:var(--tr-body);padding:4px 8px;height:48px;max-height:min(200px,30vh)}
 .askbox textarea::placeholder{color:var(--mut)}
+.askbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:2px;cursor:default}
+.askbar>div{display:flex;align-items:center;gap:2px;min-width:0}.askbar .r{flex:none;gap:6px}
+.askv{flex:none;width:28px;height:28px;border-radius:8px;border:0;background:none;color:var(--mut);display:flex;align-items:center;justify-content:center;padding:0}
+.askv:hover{background:var(--chip);color:var(--ink)}
+.askbar .recipe{flex:0 1 auto;min-width:0;gap:6px;height:28px;padding:0 8px 0 6px;border:0;border-radius:8px;background:none;color:var(--mut)}
+.askbar .recipe:hover{background:var(--chip);color:var(--ink)}.askbar .recipe .tx{overflow:hidden;text-overflow:ellipsis}
 .recipe{flex:none;display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px 0 10px;border-radius:19px;border:.5px solid var(--line);background:var(--card);color:var(--ink);font-size:var(--fs-label)}
 .recipe:hover{background:var(--chip);border-color:var(--line)}
 .rslash{width:18px;height:18px;border-radius:5px;background:var(--recipe);color:var(--recipe-ink);display:inline-flex;align-items:center;justify-content:center;font:600 12px/1 ui-monospace,Menlo,monospace;flex:none}
-.asksend{flex:none;width:38px;height:38px;border-radius:19px;border:0;padding:0;background:var(--dark);color:var(--bg);display:none;align-items:center;justify-content:center}
-.asksend .i{width:18px;height:18px;stroke-width:2.2}.asksend:disabled{opacity:.35}
-.askbox.typed .recipe{display:none}.askbox.typed .asksend,.dockin.busy .asksend{display:inline-flex}.dockin.busy .recipe{display:none}
+.asksend{flex:none;width:32px;height:32px;border-radius:50%;border:0;padding:0;background:var(--dark);color:var(--bg);display:inline-flex;align-items:center;justify-content:center}
+.asksend .i{width:16px;height:16px;stroke-width:2.2}.asksend:disabled{background:var(--chip);color:var(--mut);opacity:1}.dockin.busy .asksend .i{animation:spin 1s linear infinite}
+.askbox.typed .recipe,.dockin.busy .askbox .recipe{display:none}
 /* open: one sheet — header, conversation, then the input */
 .chatp{display:none}
-.dockin.open{background:var(--card);border:.5px solid var(--line);border-radius:26px;box-shadow:0 10px 36px #00000024}
+.dockin.open{background:var(--card);border:.5px solid var(--line);border-radius:20px;box-shadow:0 10px 36px #00000024}
 .dockin.open .chatp{display:flex;flex-direction:column;min-height:0}
-.dockin.open .askrow{padding:8px 10px 10px;border-top:.5px solid var(--line2)}
-.dockin.open .askv{display:none}.dockin.open .askbox{box-shadow:none;border:0;padding-left:12px;min-height:48px;background:none}
+.dockin.open .askbox{margin:0 6px 6px;box-shadow:0 1px 2px #0000000d}.dockin.open .askv{display:none}
 .chath{display:flex;align-items:center;gap:8px;padding:10px 12px 8px 16px}
 .chath .ttl{flex:1;min-width:0;display:flex;align-items:center;gap:8px;font-size:var(--fs-label);font-weight:500;overflow:hidden;white-space:nowrap}
 .chath .ttl span{overflow:hidden;text-overflow:ellipsis}.chath .ttl .dim{color:var(--mut);font-weight:400}
@@ -522,6 +524,7 @@ label{display:block;margin:8px 0 3px;color:var(--mut);font-size:var(--fs-micro)}
 .engwrap{position:relative;flex:none}
 .engbtn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px 0 6px;border:0;border-radius:14px;background:none;color:var(--mut);font-size:var(--fs-meta)}
 .engbtn:hover,.engwrap.open .engbtn{background:var(--chip);color:var(--ink)}.engbtn .chev{width:11px;height:11px}
+@media(max-width:620px){.engbtn>span:not(.englogo){display:none}}
 .englogo{width:20px;height:20px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;flex:none;background:var(--card);border:.5px solid var(--line)}
 .englogo svg{width:13px;height:13px;color:var(--ink)}.englogo img{width:15px;height:15px;object-fit:contain}
 .engmenu{display:none;position:absolute;right:0;top:34px;z-index:40;width:280px;background:var(--card);border:.5px solid var(--line);border-radius:14px;box-shadow:0 12px 32px #0000002e;padding:6px}
@@ -616,12 +619,12 @@ label{display:block;margin:8px 0 3px;color:var(--mut);font-size:var(--fs-micro)}
   <i style="width:12%;margin:4px 0 6px"></i><div class="row"><b></b><div><i style="width:46%"></i><i style="width:24%"></i></div></div><div class="row"><b></b><div><i style="width:38%"></i><i style="width:20%"></i></div></div><div class="row"><b></b><div><i style="width:52%"></i><i style="width:28%"></i></div></div></div></div><div id="res" class="card" style="display:none"><div class="tabs" id="tabbar"></div><div id="tabbody"></div><div id="noteHost" style="display:none"><div class="ned notes" id="noteTx" contenteditable="true" spellcheck="false" oninput="noteInput(this,event)" onkeydown="noteKey(event)" onpaste="notePaste(event)"></div></div><div id="vidHost" style="display:none"></div></div></div></main>
  <div class="dock" id="dock"><div class="dockin" id="dockIn">
   <div class="chatp"><div class="chath"><div class="ttl"><img class="fulogo" src="/static/logo.png" alt=""><span data-i18n="askTitle"></span><span class="dim" id="chatSub"></span></div>
-   <div class="engwrap"><button class="engbtn" id="chatEng" onclick="engToggle(event)"></button><div class="engmenu" id="engMenu"></div></div>
    <button class="iconbtn" id="chatNew" onclick="chatClear()"></button><button class="iconbtn" id="chatFold" onclick="chatToggle(false)"></button></div>
    <div class="chatm" id="chatM" onscroll="chatScrolled()"></div></div>
-  <div class="askrow"><span id="askRec"></span><button class="askv" id="askV" onclick="chatToggle(true)"></button>
-   <div class="askbox" id="askBox"><textarea id="askIn" rows="1" oninput="askGrow()" onkeydown="askKey(event)"></textarea>
-    <button class="recipe" id="askRecipe" onclick="askRecipe('email')"></button><button class="asksend" id="askGo" onclick="askSend()"></button></div></div>
+  <div class="askbox" id="askBox" onclick="if(!event.target.closest('.askbar'))$('askIn').focus()"><textarea id="askIn" rows="1" oninput="askGrow()" onkeydown="askKey(event)"></textarea>
+   <div class="askbar"><div><button class="askv" id="askV" onclick="chatToggle(true)"></button><span id="askRec"></span><button class="recipe" id="askRecipe" onclick="askRecipe('email')"></button></div>
+    <div class="r"><div class="engwrap"><button class="engbtn" id="chatEng" onclick="engToggle(event)"></button><div class="engmenu" id="engMenu"></div></div>
+     <button class="asksend" id="askGo" onmousedown="event.preventDefault()" onclick="askSend()"></button></div></div></div>
  </div></div>
 </div>
 
@@ -1688,10 +1691,11 @@ function placeEng(){const w=$('chatEng').parentElement,m=$('engMenu'),r=$('chatE
 document.addEventListener('click',e=>{const w=$('chatEng')&&$('chatEng').parentElement;if(w&&!w.contains(e.target))w.classList.remove('open')});
 async function setWork(id){const r=await api('/api/work_engine',{engine:id});if(r.error)return alert(r.error);CENG=r;st.work=r.work;if(view==='settings')renderSettings()}
 async function setEngine(id){$('chatEng').parentElement.classList.remove('open');const r=await api('/api/chat_engine',{engine:id});if(r.error)return alert(r.error);CENG=r;drawEng();if(view==='settings')renderSettings()}
-window.addEventListener('focus',()=>{if(chatOpen)loadEngines()});   // e.g. back after installing Claude Code
+window.addEventListener('focus',()=>{if(st&&dockOn())loadEngines()});   // e.g. back after installing Claude Code
 let chatOpen=false, chatSid=null, chatRaf=0, chatStick=true;
 const chatOf=sid=>CHAT[sid]=CHAT[sid]||{msgs:[],busy:false};
-const CICON={bars:'<svg class="i" viewBox="0 0 24 24" style="stroke-width:2"><path d="M6 10v4M10 6v12M14 8v8M18 11v2"/></svg>',
+const CICON={chat:'<svg class="i" viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H4l1.8-2.9A7.5 7.5 0 1 1 20 11.5z"/></svg>',
+ wait:'<svg class="i" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-8-8"/></svg>',
  send:'<svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
  mem:'<svg class="i" viewBox="0 0 24 24"><path d="M12 4a5 5 0 0 0-5 5c0 2 1 3 2 4v3h6v-3c1-1 2-2 2-4a5 5 0 0 0-5-5zM10 20h4"/></svg>',
  copy:'<svg class="i" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
@@ -1709,17 +1713,17 @@ function renderDock(){const on=dockOn(),dk=$('dock');dk.classList.toggle('on',on
  if(!CENG)loadEngines();
  const key=dockKey(),home=key==='home',live=!home&&sel===st.live_sid,inp=$('askIn');inp.placeholder=t(home?'askPhHome':live?'askPhLive':'askPh');
  const rk=home?'todo':live?'live':'email';
- $('askRecipe').innerHTML=`<span class="rslash">/</span>${esc(t('r_'+rk))}`;$('askRecipe').onclick=()=>askRecipe(rk);
+ $('askRecipe').innerHTML=`<span class="rslash">/</span><span class="tx">${esc(t('r_'+rk))}</span>`;$('askRecipe').onclick=()=>askRecipe(rk);
  if(home)loadHomeChat();
- $('askV').innerHTML=CICON.bars+ICON.chev;$('askV').title=t('askOpen');
+ $('askV').innerHTML=CICON.chat;$('askV').title=t('askOpen');
  const lm=live&&st.sessions.find(s=>s.id===sel);$('askRec').innerHTML=lm?recCtl(lm):'';$('askV').style.display=lm?'none':'';/* recording: the record / resume control takes the button's place */
- $('askGo').innerHTML=CICON.send;$('askGo').title=t('askSend');
+ $('askGo').title=t('askSend');
  $('chatNew').innerHTML=ICON.trash;$('chatNew').title=t('askNew');$('chatFold').innerHTML=ICON.chev;$('chatFold').title=t('askFold');
  const c=chatOf(key);$('chatNew').style.display=c.msgs.length&&!c.busy?'':'none';
- $('dockIn').classList.toggle('open',chatOpen);$('dockIn').classList.toggle('busy',c.busy);
+ $('dockIn').classList.toggle('open',chatOpen);askState();
  if(chatSid!==key){chatSid=key;chatStick=true;inp.value='';askGrow();drawChat()}}
 function chatToggle(open){chatOpen=open;renderDock();if(open){chatStick=true;drawChat();$('askIn').focus()}}
-function askGrow(){const el=$('askIn');el.style.height='38px';el.style.height=Math.min(160,el.scrollHeight)+'px';$('askBox').classList.toggle('typed',!!el.value.trim())}
+function askGrow(){const el=$('askIn');el.style.height='48px';el.style.height=el.scrollHeight+'px';/* the CSS max-height caps it */$('askBox').classList.toggle('typed',!!el.value.trim());askState()}
 function askKey(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();askSend()}
  else if(e.key==='Escape'&&chatOpen){e.preventDefault();chatToggle(false)}}
 function askRecipe(k){askSend(t('p_'+k))}
@@ -1769,7 +1773,10 @@ function drawChat(){chatRaf=0;const el=$('chatM');if(!el||!chatSid)return;const 
  const lm=c.msgs[c.msgs.length-1];if(lm&&lm.streaming&&lm.content)addCaret([...el.querySelectorAll('.cmsg.a')].pop());
  if(chatStick)chatBottom();else chatScrolled();renderDockBits()}
 function drawChatHello(){if(chatOpen)chatRedraw()}
-function renderDockBits(){const c=chatOf(chatSid||sel);$('chatNew').style.display=c.msgs.length&&!c.busy?'':'none';$('dockIn').classList.toggle('busy',c.busy);$('askGo').disabled=c.busy}
+function renderDockBits(){const c=chatOf(chatSid||sel);$('chatNew').style.display=c.msgs.length&&!c.busy?'':'none';askState()}
+// Send: dim until there is something to send, spinning while the answer is being written
+function askState(){const c=chatOf(chatSid||dockKey()),b=$('askGo');$('dockIn').classList.toggle('busy',c.busy);b.disabled=c.busy||!$('askIn').value.trim();
+ const k=c.busy?'wait':'send';if(b.dataset.k!==k){b.dataset.k=k;b.innerHTML=CICON[k]}}
 function chatBottom(){const el=$('chatM');el.scrollTop=el.scrollHeight;chatScrolled()}
 function chatScrolled(){const el=$('chatM');const away=el.scrollHeight-el.scrollTop-el.clientHeight>40;chatStick=!away;const b=$('chatDown');if(b)b.classList.toggle('on',away)}
 const chatRedraw=()=>{if(!chatRaf)chatRaf=requestAnimationFrame(drawChat)};
