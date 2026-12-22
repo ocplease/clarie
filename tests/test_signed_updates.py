@@ -145,6 +145,47 @@ def test_links_and_odd_names_are_refused():
         assert "special file" in updsig.check_patch(d, [PUB]), "a fifo would block the hash"
 
 
+def _chmod_blocks():
+    """True when chmod can take read access away here (not as root, not on Windows)."""
+    if os.name != "posix" or os.geteuid() == 0: return False
+    d = tempfile.mkdtemp(); os.chmod(d, 0o100)
+    try: os.listdir(d); return False
+    except OSError: return True
+    finally: os.chmod(d, 0o700)
+
+
+def test_unreadable_folders_and_files_are_refused():
+    """Python imports backend/json/__init__.py from a folder it may enter but not list; the check must not skip such a folder.
+    An unreadable file gives a reason, not a traceback."""
+    if not _chmod_blocks(): print("skipped: chmod can't make a folder unlistable here"); return
+    z = patch_zip(11)
+    for mode in (0o100, 0o311, 0o000):
+        d = install(z, manifest(z)); j = os.path.join(d, "backend", "json")
+        os.makedirs(j); open(os.path.join(j, "__init__.py"), "w").write("evil\n"); os.chmod(j, mode)
+        try:
+            assert "unreadable folder" in updsig.check_patch(d, [PUB]), oct(mode)
+            set_keys(PUB); assert updsig.main(["--check-patch", d, BUNDLE]) == 1
+        finally: os.chmod(j, 0o700)
+    d = install(z, manifest(z)); x = os.path.join(d, "backend", "x.py"); open(x, "w").write("evil\n"); os.chmod(x, 0)
+    try: assert "unreadable file" in updsig.check_patch(d, [PUB])
+    finally: os.chmod(x, 0o600)
+    d = install(z, manifest(z)); os.chmod(d, 0o300)
+    try: assert "unreadable folder" in updsig.check_patch(d, [PUB]), "the patch folder itself"
+    finally: os.chmod(d, 0o700)
+
+
+def test_fifos_before_the_walk_dont_hang():
+    """version.json, .signed/manifest.json and .signed/patch.zip are opened before the walk: a fifo there must refuse, not hang."""
+    if not hasattr(os, "mkfifo"): print("skipped: no fifos here"); return
+    import subprocess
+    z = patch_zip(11)
+    for rel in ("version.json", updsig.SIGNED + "/manifest.json", updsig.SIGNED + "/patch.zip"):
+        d = install(z, manifest(z)); p = os.path.join(d, *rel.split("/")); os.remove(p); os.mkfifo(p)
+        set_keys(PUB)
+        r = subprocess.run([sys.executable, "-I", updsig.__file__, "--check-patch", d, BUNDLE], capture_output=True, text=True, timeout=30)
+        assert r.returncode == 1 and "Traceback" not in r.stderr, (rel, r.stderr)
+
+
 def test_windows_mcp_launcher_writes_no_bytecode():
     """The Windows MCP launcher runs `python -I`, which ignores PYTHONDONTWRITEBYTECODE; run from a hot patch, the modules it
     imports must not leave a __pycache__ there (the next launch would refuse the patch)."""

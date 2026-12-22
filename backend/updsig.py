@@ -14,6 +14,10 @@ manifest's sha256 values only prove a file matches a manifest from the same serv
   manifest's signature, the zip's sha256, and every file in the patch folder against the zip. Anything else: the shell deletes
   the patch and runs the bundle.
 
+Limit: the check runs before launch, and the patch folder stays writable by the user afterwards. So signing protects against a
+tampered download or update server and against a patch folder changed while Clarie was closed, but not fully against a program
+already running as the user, which could swap a file between the check and its import (see check_patch).
+
 The public keys come from config/update-keys.txt in the bundle (the signed .app / the install folder), not from the patch.
 While that file lists no key, signing is off and everything works as before; once a key is listed, unsigned updates are refused.
 
@@ -166,8 +170,8 @@ def _sha256_file(path):
 
 
 def _not_plain(p):
-    """Why entry p (from os.walk) can't be part of a patch, or "": links, junctions and other reparse points, fifos, devices.
-    os.walk lists a linked directory but never enters it, so a link would bring in files the check never sees."""
+    """Why entry p can't be part of a patch, or "": links, junctions and other reparse points, fifos, devices. A linked folder
+    would bring in files the check never sees, and opening a fifo would hang the check (and the app's launch with it)."""
     try: st = os.lstat(p)
     except OSError as e: return f"unreadable entry in the patch: {p} ({e.strerror})"
     if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & 0x400:      # FILE_ATTRIBUTE_REPARSE_POINT (Windows)
@@ -176,46 +180,75 @@ def _not_plain(p):
     return ""
 
 
+def _regular(p):
+    """"" when p is a plain file (checked before it is opened), else why not."""
+    if not os.path.lexists(p): return f"missing: {p}"
+    why = _not_plain(p)
+    return why or ("" if os.path.isfile(p) else f"not a file: {p}")
+
+
+def _listing(patch_dir):
+    """{relative path: sha256} of every file in the patch folder except .signed/, or a str: why the folder can't be trusted.
+    Every folder must list: Python finds backend/json/__init__.py in a folder it may enter but not list (chmod 0100, or an
+    NTFS ACL with traverse but no list), so a folder this check can't read would hide files that still get imported."""
+    found, todo = {}, [patch_dir]
+    while todo:
+        root = todo.pop()
+        try: names = sorted(os.listdir(root))
+        except OSError as e: return f"unreadable folder in the patch: {root} ({e.strerror})"
+        for n in names:
+            if root == patch_dir and n == SIGNED: continue
+            p = os.path.join(root, n)
+            # Python would run a planted __pycache__/x.cpython-3xx.pyc in place of the signed x.py (a pyc whose recorded source
+            # size and mtime match is used without reading the source). Nothing legitimate writes bytecode here: the release
+            # zips leave it out and the shells run the backend with PYTHONDONTWRITEBYTECODE. So any bytecode refuses the patch.
+            # Names compare case-insensitively: on APFS and NTFS __PYCACHE__ is the folder Python reads.
+            low = n.lower()
+            if low == "__pycache__": return f"bytecode cache in the patch: {p}"
+            if low.endswith((".pyc", ".pyo")): return f"bytecode in the patch: {p}"
+            why = _not_plain(p)
+            if why: return why
+            if os.path.isdir(p): todo.append(p); continue
+            try: found[os.path.relpath(p, patch_dir).replace(os.sep, "/")] = _sha256_file(p)
+            except OSError as e: return f"unreadable file in the patch: {p} ({e.strerror})"
+    return found
+
+
 def check_patch(patch_dir, keys):
-    """"" when the patch folder holds exactly the files of a signed patch zip (or signing is off), else why not."""
+    """"" when the patch folder holds exactly the files of a signed patch zip (or signing is off), else why not.
+
+    What this proves: the files are the ones the release key signed, at the moment of the check. It stops a tampered download
+    or update server, and a patch folder changed while Clarie wasn't running. What it can't stop: the folder stays writable by
+    the user, so a program already running as the user can swap a file after this check and before the backend imports it
+    (some modules are imported late). Closing that needs the checked files run from where the user can't write, or a check
+    at import time."""
     if not keys: return ""
+    try: return _check(patch_dir, keys)
+    except (OSError, ValueError, zipfile.BadZipFile) as e: return f"patch can't be read: {e}"
+
+
+def _check(patch_dir, keys):
     sd = os.path.join(patch_dir, SIGNED)
-    try: m = json.load(open(os.path.join(sd, "manifest.json"), encoding="utf-8"))
+    mpath, zpath, vpath = os.path.join(sd, "manifest.json"), os.path.join(sd, "patch.zip"), os.path.join(patch_dir, "version.json")
+    if _regular(mpath): return "no signed manifest"
+    try: m = json.load(open(mpath, encoding="utf-8"))
     except (OSError, ValueError): return "no signed manifest"
     if not manifest_ok(m, keys): return "bad signature"
-    zpath = os.path.join(sd, "patch.zip")
     want = ((m.get("patch") or {}).get("sha256") or "").lower()
-    if not os.path.isfile(zpath) or _sha256_file(zpath) != want: return "patch zip doesn't match the manifest"
+    if _regular(zpath) or _sha256_file(zpath) != want: return "patch zip doesn't match the manifest"
+    why = _regular(vpath)
+    if why: return "no version.json" + ("" if why.startswith("missing") else f" ({why})")
     try:
-        v = json.load(open(os.path.join(patch_dir, "version.json"), encoding="utf-8"))
+        v = json.load(open(vpath, encoding="utf-8"))
         if int(v.get("build") or 0) != int(m.get("build") or -1): return "version.json doesn't match the manifest"
-    except (OSError, ValueError, TypeError): return "no version.json"
+    except (OSError, ValueError, TypeError, AttributeError): return "no version.json"
     expected = {}
     with zipfile.ZipFile(zpath) as z:
         for info in z.infolist():
             if info.is_dir(): continue
             expected[info.filename] = hashlib.sha256(z.read(info)).hexdigest()
-    found = {}
-    for root, dirs, files in os.walk(patch_dir):
-        rel_root = os.path.relpath(root, patch_dir)
-        if rel_root == SIGNED or rel_root.startswith(SIGNED + os.sep): dirs[:] = []; continue
-        dirs[:] = [d for d in dirs if not (rel_root == "." and d == SIGNED)]
-        # Python would run a planted __pycache__/x.cpython-3xx.pyc in place of the signed x.py (a pyc whose recorded source
-        # size and mtime match is used without reading the source). Nothing legitimate writes bytecode here: the release zips
-        # leave it out and the shells run the backend with PYTHONDONTWRITEBYTECODE. So any bytecode refuses the patch. Names
-        # compare case-insensitively: on APFS and NTFS __PYCACHE__ is the folder Python reads.
-        for d in dirs:
-            p = os.path.join(root, d)
-            if d.lower() == "__pycache__": return f"bytecode cache in the patch: {p}"
-            why = _not_plain(p)
-            if why: return why
-        for f in files:
-            p = os.path.join(root, f)
-            if f.lower().endswith((".pyc", ".pyo")): return f"bytecode in the patch: {p}"
-            why = _not_plain(p)
-            if why: return why
-            rel = os.path.relpath(p, patch_dir).replace(os.sep, "/")
-            found[rel] = _sha256_file(p)
+    found = _listing(patch_dir)
+    if isinstance(found, str): return found
     if found != expected:
         extra = sorted(set(found) - set(expected)); missing = sorted(set(expected) - set(found))
         changed = sorted(k for k in set(found) & set(expected) if found[k] != expected[k])

@@ -69,7 +69,9 @@ namespace Clarie
         {
             try
             {
-                var j = Json.Obj(File.ReadAllText(Path.Combine(dir, "version.json")));
+                var path = Path.Combine(dir, "version.json");
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return null;   // a link could lead to a pipe and hang the launch
+                var j = Json.Obj(File.ReadAllText(path));
                 return (Convert.ToInt32(j.TryGetValue("build", out var b) ? b ?? 0 : 0), j.TryGetValue("shell", out var s) ? s as string ?? "" : "");
             }
             catch { return null; }
@@ -85,9 +87,9 @@ namespace Clarie
                 { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
                 using (var p = Process.Start(psi))
                 {
-                    var err = p.StandardError.ReadToEnd();
-                    if (!p.WaitForExit(30_000)) { try { p.Kill(); } catch { } return false; }
-                    if (p.ExitCode != 0) Log.Write(err.Trim());
+                    var err = p.StandardError.ReadToEndAsync();      // not ReadToEnd: a stuck check would block before the timeout
+                    if (!p.WaitForExit(30_000)) { try { p.Kill(); } catch { } Log.Write("hot patch check timed out"); return false; }
+                    if (p.ExitCode != 0) Log.Write(err.Wait(2_000) ? err.Result.Trim() : "hot patch refused");
                     return p.ExitCode == 0;
                 }
             }

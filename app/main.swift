@@ -38,8 +38,12 @@ let pythonPath = isPackaged ? bundledPython : projectDir + "/.venv/bin/python"
 /// In-app hot updates (backend/updater.py) unpack a newer backend + dashboard here, leaving the signed bundle untouched.
 /// It is used only while it matches this bundle's native shell and is newer than what the bundle carries; otherwise it is stale.
 let patchDir = NSHomeDirectory() + "/Library/Application Support/Clarie/patch"
+/// A plain file (not a link, fifo or device: reading a fifo would hang the launch).
+func isPlainFile(_ path: String) -> Bool {
+    (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType == .typeRegular   // doesn't follow links
+}
 func versionInfo(_ dir: String) -> (build: Int, shell: String)? {
-    guard let d = FileManager.default.contents(atPath: dir + "/version.json"),
+    guard isPlainFile(dir + "/version.json"), let d = FileManager.default.contents(atPath: dir + "/version.json"),
           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
     return ((j["build"] as? NSNumber)?.intValue ?? 0, j["shell"] as? String ?? "")
 }
@@ -49,15 +53,19 @@ func patchIsSigned() -> Bool {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: bundledPython)
     p.arguments = ["-I", bundledDir + "/backend/updsig.py", "--check-patch", patchDir, bundledDir]
-    let err = Pipe()
+    let err = Pipe(), exited = DispatchSemaphore(value: 0), read = DispatchSemaphore(value: 0)
     p.standardOutput = FileHandle.nullDevice; p.standardError = err
-    do {
-        try p.run()
-        let why = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        p.waitUntilExit()
-        if p.terminationStatus != 0 { NSLog("Clarie: %@", why.isEmpty ? "hot patch refused (exit \(p.terminationStatus))" : why) }   // the patch is deleted next
-        return p.terminationStatus == 0
-    } catch { NSLog("Clarie: hot patch check failed: %@", error.localizedDescription); return false }
+    p.terminationHandler = { _ in exited.signal() }
+    do { try p.run() } catch { NSLog("Clarie: hot patch check failed: %@", error.localizedDescription); return false }
+    var out = Data()
+    DispatchQueue.global().async { out = err.fileHandleForReading.readDataToEndOfFile(); read.signal() }
+    if exited.wait(timeout: .now() + 30) == .timedOut {      // the check reads a few MB; anything slower is stuck: don't hang the launch
+        p.terminate(); NSLog("Clarie: hot patch check timed out"); return false
+    }
+    _ = read.wait(timeout: .now() + 2)
+    let why = String(decoding: out, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    if p.terminationStatus != 0 { NSLog("Clarie: %@", why.isEmpty ? "hot patch refused (exit \(p.terminationStatus))" : why) }   // the patch is deleted next
+    return p.terminationStatus == 0
 }
 /// Directory the backend runs from: the hot patch when it applies, else the bundle (packaged) or the repo (dev).
 func backendDir() -> String {
@@ -66,6 +74,8 @@ func backendDir() -> String {
     if let p = versionInfo(patchDir), let b = versionInfo(bundledDir) {
         if p.shell == b.shell && p.build > b.build && fm.fileExists(atPath: patchDir + "/backend/server.py") && patchIsSigned() { return patchDir }
         try? fm.removeItem(atPath: patchDir)      // older than the bundle (e.g. after a full update), built for another shell, or not signed
+    } else if (try? fm.attributesOfItem(atPath: patchDir + "/version.json")) != nil && !isPlainFile(patchDir + "/version.json") {
+        try? fm.removeItem(atPath: patchDir)      // a link or fifo where version.json should be
     }
     return bundledDir
 }
