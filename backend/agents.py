@@ -117,10 +117,10 @@ def login_path():
     """PATH of the user's login shell (Homebrew, npm, ~/.local/bin...), which an app opened from Finder doesn't get."""
     global _login_path
     if _login_path is None and core.IS_WIN:      # apps get the user's PATH from Explorer; add where npm / installers put CLIs
-        extra = [os.path.join(APPDATA, "npm"), _p(".local", "bin"), _p(".bun", "bin"), os.path.join(LOCAL, "Programs", "claude")]
+        extra = [os.path.join(APPDATA, "npm"), _p(".local", "bin"), _p(".bun", "bin"), _p(".opencode", "bin"), os.path.join(LOCAL, "Programs", "claude")]
         _login_path = os.pathsep.join(dict.fromkeys(p for p in os.environ.get("PATH", "").split(os.pathsep) + extra if p))
     if _login_path is None:
-        extra = [_p(".local", "bin"), _p(".claude", "local"), _p(".npm-global", "bin"), _p(".bun", "bin"), _p(".volta", "bin"),
+        extra = [_p(".local", "bin"), _p(".claude", "local"), _p(".npm-global", "bin"), _p(".bun", "bin"), _p(".volta", "bin"), _p(".opencode", "bin"),
                  "/opt/homebrew/bin", "/usr/local/bin"]
         got = ""
         try:

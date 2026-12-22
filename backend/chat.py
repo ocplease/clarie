@@ -12,7 +12,8 @@ about the user (memory.py). Clarie's own model does this with function calling o
 (_mcp_entry), so it works without connecting Clarie to them on the Connect page and never touches their own config. Every prompt
 also carries the memory and a short picture of the user's recent work (recent meetings, open to-dos), so answers fit what they're working on."""
 import os, json, datetime, tempfile
-import core, agents, localagent, memory, mcp_server, focus, todos as TD
+from concurrent.futures import ThreadPoolExecutor
+import core, agents, agentcli, localagent, memory, mcp_server, focus, todos as TD
 
 mcp_server.CLIENT["id"] = "clarie"      # changes made from Ask Clarie are logged as Clarie's own (Connect page activity)
 
@@ -27,16 +28,20 @@ MAX_ROUNDS = 6               # tool-calling rounds for Clarie's own model per an
 def engines():
     """Who can answer on this Mac: the local agents found on the login shell's PATH (localagent.py), then Clarie's own model
     (signed in / keys). The same list is offered for Clarie's AI work after meetings (core.work_engine)."""
-    out = [{"id": e["id"], "name": e["name"], "local": True, "available": localagent.available(e["id"])} for e in localagent.LOCAL]
-    return out + [{"id": "clarie", "name": "Clarie", "local": False, "available": bool(core.llm_mode())}]
+    with ThreadPoolExecutor(8) as ex: found = list(ex.map(lambda e: localagent.available(e["id"]), localagent.LOCAL))
+    out = [{"id": e["id"], "name": e["name"], "local": True, "available": ok, "login": e["login"], "tools": bool(e.get("tools"))}
+           for e, ok in zip(localagent.LOCAL, found)]
+    return out + [{"id": "clarie", "name": "Clarie", "local": False, "available": bool(core.llm_mode()), "tools": True}]
 
 
 def engine(pref=None):
-    """The engine to answer with: the one asked for (or saved in settings) if it can run, else the first that can, else None."""
+    """The engine to answer with: the one asked for (or saved in settings) if it can run, else Claude Code, Codex or
+    Clarie's model, whichever comes first, else None. The other agents answer only when picked (localagent.LOCAL "default")."""
     es = engines()
     ok = [e["id"] for e in es if e["available"]]
     pref = pref or core.settings().get("chat_engine")
-    return pref if pref in ok else (ok[0] if ok else None)
+    if pref in ok: return pref
+    return next((i for i in ok if i == "clarie" or localagent.BY_ID[i].get("default")), None)
 
 
 def _mcp_entry():
@@ -481,6 +486,9 @@ def ask(detail, question, ui_lang="zh", live=False, on_delta=None, engine_id=Non
         if answer is None:            # this Codex refused the -c overrides: answer without acting, as before
             core.log("chat: Codex refused Clarie's MCP server, answering without it")
             on_delta(None); answer = _codex(prompt(None), turns, cwd, on_delta, inject=False)
+    elif eng in localagent.BY_ID:     # the other agents (agentcli.py) answer without tools
+        try: answer = agentcli.complete(eng, prompt(None), _dialogue(turns), on_delta, timeout=localagent.TIMEOUT)
+        except localagent.AgentLogin: raise RuntimeError("AGENT_LOGIN:" + eng)       # the page offers to sign in or switch
     else: answer = _clarie(prompt, turns, on_delta, acted)
     if not answer and not acts: raise RuntimeError("empty answer")
     reply = {"role": "assistant", "content": answer or "", "engine": eng}

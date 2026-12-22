@@ -103,7 +103,7 @@ Action items are pulled out of every meeting and dated. Clarie learns your role 
 
 ### Ask Clarie
 
-Ask one meeting or all of them: "write a follow-up email", "what do I owe people this week?". Answers link to the exact moment. It uses your own Claude Code or Codex when you have them, and can update to-dos and notes for you.
+Ask one meeting or all of them: "write a follow-up email", "what do I owe people this week?". Answers link to the exact moment. It uses your own Claude Code or Codex when you have them, and can update to-dos and notes for you. You can also pick Gemini CLI, Cursor, OpenCode, Kimi Code or GitHub Copilot for answers and for meeting processing (Settings).
 
 </td>
 <td width="50%">

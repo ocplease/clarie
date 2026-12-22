@@ -143,7 +143,7 @@ def identify(sid, src, rows, dur, ff, has_video, log=core.log):
     if not frames: return old
     try: r = read_frames(frames)
     except core.VisionUnavailable as e:
-        log("screenshots: the cloud proxy has no vision model yet (%s)" % e); return old
+        log("screenshots: no model that can read them (%s)" % e); return old
     except (core.CreditError, core.AuthExpired): raise
     except Exception as e:
         log("screenshots failed:", e); return old

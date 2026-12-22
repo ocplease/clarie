@@ -672,16 +672,17 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"engines": chat.engines(), "current": chat.engine(), "work": core.work_engine()})
             if p == "/api/chat": return self.chat(b)
             if p == "/api/agent_login":   # Ask Clarie: the user's agent isn't signed in -> open Terminal with its sign-in command
-                cli = {"claude-code": ("claude", "auth login"), "codex": ("codex", "login")}.get(b.get("engine"))
-                path = cli and agents.find_cli(cli[0])
+                e = localagent.BY_ID.get(b.get("engine"))
+                args = e["login"].split()[1:] if e else []
+                path = e and agents.find_cli(e["cli"])
                 if not path: return self.send_json({"error": "not installed"}, 400)
                 if core.IS_WIN:      # a console window of its own that stays open after the sign-in
-                    subprocess.Popen(["cmd.exe", "/k", path, *cli[1].split()], creationflags=subprocess.CREATE_NEW_CONSOLE)
+                    subprocess.Popen(["cmd.exe", "/k", path, *args], creationflags=subprocess.CREATE_NEW_CONSOLE)
                 else:
-                    cmd = f"{shlex.quote(path)} {cli[1]}"
+                    cmd = " ".join([shlex.quote(path), *args])
                     script = 'tell application "Terminal"\nactivate\ndo script ' + json.dumps(cmd) + '\nend tell'
                     subprocess.Popen(["osascript", "-e", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                return self.send_json({"ok": True, "command": f"{cli[0]} {cli[1]}"})
+                return self.send_json({"ok": True, "command": e["login"]})
             if p == "/api/memory":         # Settings → Memory: what Clarie remembers about the user
                 a = b.get("action")
                 if a == "toggle": memory.set_enabled(bool(b.get("on")))

@@ -101,7 +101,7 @@ Clarie 能听懂**中文、英文和日文**(一句话里混着说也行),可以
 
 ### 问 Clarie
 
-问一场或所有会议:「写一封跟进邮件」「这周我欠别人什么?」。回答会链接到具体时间点。装了 Claude Code 或 Codex 就用你自己的智能体,还能帮你改待办和笔记。
+问一场或所有会议:「写一封跟进邮件」「这周我欠别人什么?」。回答会链接到具体时间点。装了 Claude Code 或 Codex 就用你自己的智能体,还能帮你改待办和笔记。也可以在设置里选 Gemini CLI、Cursor、OpenCode、Kimi Code 或 GitHub Copilot 来回答和处理会议。
 
 </td>
 <td width="50%">

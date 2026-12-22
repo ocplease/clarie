@@ -1,7 +1,9 @@
-"""The user's own command-line agents on this computer (Claude Code, Codex), run headless with their own account: no Clarie credits.
+"""The user's own command-line agents on this computer, run headless with their own account: no Clarie credits. Claude Code and Codex
+are run from here; Gemini CLI, Cursor, OpenCode, Kimi Code and GitHub Copilot are described in agentcli.py.
 
 Two kinds of use:
-- Ask Clarie (chat.py) runs them with Clarie's MCP tools, so they can look into meetings and change to-dos.
+- Ask Clarie (chat.py) runs Claude Code and Codex with Clarie's MCP tools, so they can look into meetings and change to-dos; the
+  others answer from the prompt alone.
 - Clarie's AI work after a meeting (minutes, subtitle translation, notes, to-do sync, what Clarie learns about the user, reading
   speakers' names from screenshots of the meeting window) runs on one of them as a plain model when the user picks it in Settings,
   or when it is all there is (core.work_engine): core.llm() hands the request to complete(), core.vision() to vision().
@@ -10,11 +12,14 @@ Two kinds of use:
 They are found on the login shell's PATH (agents.find_cli) and run with the login shell's environment (agents.login_env), where
 their sign-in often lives."""
 import os, json, subprocess, threading, tempfile
-import agents
+import agents, agentcli
 
-# In order of preference; "clarie" (Clarie's own model, core.llm_mode()) is offered after them.
-LOCAL = [{"id": "claude-code", "name": "Claude Code", "cli": "claude", "login": "claude auth login"},
-         {"id": "codex", "name": "Codex", "cli": "codex", "login": "codex login"}]
+# "default": used without being picked when Clarie's own model isn't there, in this order (Ask Clarie: before Clarie's model). The
+# others only run when the user picks them, so an installed command never starts receiving meetings by itself.
+# "tools": acts in Clarie from Ask Clarie. "images": can be shown screenshots.
+LOCAL = [{"id": "claude-code", "name": "Claude Code", "cli": "claude", "login": "claude auth login", "default": True, "tools": True, "images": True},
+         {"id": "codex", "name": "Codex", "cli": "codex", "login": "codex login", "default": True, "tools": True, "images": True}]
+LOCAL += [{k: a[k] for k in ("id", "name", "cli", "login", "images")} for a in agentcli.AGENTS]
 BY_ID = {e["id"]: e for e in LOCAL}
 TIMEOUT = 300                # seconds an Ask Clarie answer may take
 WORK_TIMEOUT = 900           # seconds one piece of meeting work may take (minutes of a long meeting with a slow model)
@@ -33,16 +38,19 @@ def needs_login(text):
 
 class AgentLogin(RuntimeError):
     """The agent isn't signed in. The message is a code word the dashboard words in the user's language (errT):
-    AGENT_SIGNIN_CLAUDE_CODE / AGENT_SIGNIN_CODEX."""
+    AGENT_SIGNIN_CLAUDE_CODE, AGENT_SIGNIN_CODEX, AGENT_SIGNIN_GEMINI..."""
     def __init__(self, eid):
         self.engine = eid
         super().__init__("AGENT_SIGNIN_" + eid.upper().replace("-", "_"))
 
 
-def run(argv, stdin_text, cwd, on_line, timeout=TIMEOUT):
-    """Run an agent CLI, feed it the prompt on stdin, pass each stdout line to on_line. Returns (exit code, stderr tail)."""
+def run(argv, stdin_text, cwd, on_line, timeout=TIMEOUT, env=None, raw=False, tail=400):
+    """Run an agent CLI, feed it the prompt on stdin, pass each stdout line to on_line. Returns (exit code, stderr tail).
+    env: extra variables for this run. raw: lines as they are, blank ones too (for an agent that answers in plain text)."""
+    extra = env
     env = dict(agents.login_env())            # the user's shell environment: agents' sign-in often lives there (API keys, gateways)
     for k in ("PYTHONPATH", "PYTHONHOME", "PYTHONNOUSERSITE", "MP_SESSION"): env.pop(k, None)
+    env.update(extra or {})
     p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          bufsize=1, encoding="utf-8", errors="replace")
     err = []
@@ -52,13 +60,13 @@ def run(argv, stdin_text, cwd, on_line, timeout=TIMEOUT):
         try: p.stdin.write(stdin_text); p.stdin.close()
         except BrokenPipeError: pass
         for line in p.stdout:
-            line = line.strip()
+            if not raw: line = line.strip()
             if line: on_line(line)
         p.wait()
     finally:
         timer.cancel()
         if p.poll() is None: p.kill()
-    return p.returncode, "".join(err)[-400:].strip()
+    return p.returncode, "".join(err)[-tail:].strip()
 
 
 def dialogue(turns, own="You"):
@@ -84,12 +92,18 @@ def complete(eid, system, user, on_delta=None):
     user = dialogue(user) if isinstance(user, list) else user
     if eid == "claude-code": return _claude(system, user, on_delta)
     if eid == "codex": return _codex(system, user, on_delta)
+    if eid in agentcli.BY_ID: return agentcli.complete(eid, system, user, on_delta)
     raise ValueError("unknown agent " + str(eid))
 
 
 def vision(eid, system, images, text):
     """Ask about screenshots on one of the user's agents: images = [(label, jpeg bytes)], each shown after its label, then text.
-    Claude Code gets them as image blocks in a stream-json message, Codex as image files (-i). No tools, nothing saved."""
+    Claude Code gets them as image blocks in a stream-json message, Codex as image files (-i), the others as agentcli.py says. No tools.
+    Raises core.VisionUnavailable for an agent that can't be shown images."""
+    if eid in BY_ID and not BY_ID[eid]["images"]:
+        import core
+        raise core.VisionUnavailable(f"{BY_ID[eid]['name']} can't be shown images")
+    order = "\n".join(f"Image {i + 1}: {label}" for i, (label, _) in enumerate(images))
     if eid == "claude-code":
         import base64
         content = []
@@ -105,8 +119,9 @@ def vision(eid, system, images, text):
             for i, (label, jpg) in enumerate(images):
                 files.append(os.path.join(d, f"{i + 1:02d}.jpg"))
                 with open(files[-1], "wb") as f: f.write(jpg)
-            order = "\n".join(f"Image {i + 1}: {label}" for i, (label, _) in enumerate(images))
             return _codex(system, f"The attached images, in order:\n{order}\n\n{text}", None, files)
+    if eid in agentcli.BY_ID:
+        return agentcli.complete(eid, system, f"The attached images, in order:\n{order}\n\n{text}", images=[jpg for _, jpg in images])
     raise ValueError("unknown agent " + str(eid))
 
 

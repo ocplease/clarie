@@ -709,14 +709,15 @@ def work_engine():
     """Who does Clarie's AI work after a meeting (minutes, subtitle translation, notes, to-do sync, what Clarie learns about the
     user): one of the user's own agents on this computer (localagent.LOCAL: their account, no Clarie credits) or "clarie" (Clarie's
     model, llm_mode()); None when there is neither. Picked in Settings ("work_engine"); a choice that can't run falls back to the
-    other kind. Without a choice: Clarie's model when there is one (as before agents could do it), else the first agent found.
+    other kind. Without a choice: Clarie's model when there is one (as before agents could do it), else Claude Code or Codex when found
+    (localagent.LOCAL "default"; the other agents only when picked).
     Live subtitles always use Clarie's model (an agent takes seconds to start); see llm()."""
     import localagent
     pref = settings().get("work_engine")
     if pref == "clarie" and llm_mode(): return "clarie"
     if pref in localagent.BY_ID and localagent.available(pref): return pref
     if llm_mode(): return "clarie"
-    return next((e["id"] for e in localagent.LOCAL if localagent.available(e["id"])), None)
+    return next((e["id"] for e in localagent.LOCAL if e.get("default") and localagent.available(e["id"])), None)
 
 
 def paid_work():
@@ -929,7 +930,7 @@ def _agent_vision(eng, system, images, text, retries):
     for i in range(max(1, retries)):
         try:
             with LLM_SLOTS: return localagent.vision(eng, system, images, text)
-        except localagent.AgentLogin: raise
+        except (localagent.AgentLogin, VisionUnavailable): raise
         except Exception as e:      # noqa
             err = e; log("agent vision retry:", eng, type(e).__name__, str(e)[:160]); time.sleep(2)
     raise RuntimeError("vision call failed: %s" % err)
