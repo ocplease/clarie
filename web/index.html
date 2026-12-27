@@ -233,8 +233,6 @@ h2{font-size:var(--fs-body);margin:0 0 10px}h3{font-size:var(--fs-label);margin:
 .recctl .vw{height:20px;color:#72bf3a}.recctl.paused .vw{color:var(--mut)}
 /* paused: a still, grey wave (Figma's "Resume" state) */
 .paused .vw i{transition:none}.paused .vw i:nth-child(1),.paused .vw i:nth-child(5){height:4px!important}.paused .vw i:nth-child(2),.paused .vw i:nth-child(4){height:8px!important}.paused .vw i:nth-child(3){height:12px!important}
-.recctl .rcs{width:20px;height:20px;justify-content:center}.recctl .rcs i{width:12px;height:12px;border-radius:3px;background:var(--mut);transition:background .15s}.recctl .rcs:hover i{background:var(--rec)}.recctl .rcs:disabled{opacity:.5;cursor:default}
-.recctl .rcr{height:28px;color:var(--acc);font-size:var(--fs-label);font-weight:500;letter-spacing:var(--tr-body)}.recctl .rcr:hover{filter:brightness(.85)}
 .lvnow{background:var(--card);border:.5px solid var(--line);border-radius:20px;padding:20px 24px;margin-bottom:18px;min-height:108px;display:flex;flex-direction:column;justify-content:center;gap:6px}
 .lvnow .o{color:var(--mut);font-size:var(--fs-label);line-height:1.5}.lvnow .z{font-size:22px;line-height:1.4;font-weight:600;letter-spacing:var(--tr-body)}
 .lvnow.solo .o{color:var(--ink);font-size:20px;line-height:1.45;font-weight:500;letter-spacing:var(--tr-body)}
@@ -611,7 +609,7 @@ label{display:block;margin:8px 0 3px;color:var(--mut);font-size:var(--fs-micro)}
 <div class="mainwrap">
  <div class="topbar">
   <button class="iconbtn" onclick="toggleSide()" title="Sidebar"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9 4v16"/></svg></button>
-  <div class="recpill" id="recPill" style="display:none" onclick="if(st.live_sid)pick(st.live_sid)"></div>
+  <div class="recpill" id="recPill" style="display:none" onclick="if(st.live_sid&&!(view==='meeting'&&sel===st.live_sid))pick(st.live_sid)"></div>
   <div class="sp"></div>
   <div id="topAct"></div>
  </div>
@@ -1013,8 +1011,8 @@ async function refresh(keepSel){const s=await api('/api/state');st=s;initAuth();
 async function loadDetail(id){const d=await api('/api/session/'+id);if(d&&d.meta)syncChat(d);if(sel===id){if(d&&d.meta)ML=defML(d);/* the language picked for this meeting, else the last one followed up in */detail=d;renderMain()}}
 function render(){renderHeader();renderList();renderAccount();drawOnbPlans();$('navHome').classList.toggle('sel',view==='home');$('navConnect').classList.toggle('sel',view==='connect');renderMain()}
 function renderHeader(){const live=st.live_sid,proc=st.sessions.some(s=>s.status==='processing');
- // while recording: a floating pill in the top bar on every page except the live meeting itself (which has the dock control)
- const p=$('recPill'),lm=live&&st.sessions.find(s=>s.id===live),pill=!!lm&&!(view==='meeting'&&sel===live);
+ // while recording: a floating pill in the top bar on every page, the live meeting included, so it can be stopped from anywhere
+ const p=$('recPill'),lm=live&&st.sessions.find(s=>s.id===live),pill=!!lm;
  p.style.display=pill?'':'none';if(!pill)return;
  const pa=lm.status==='paused';p.classList.toggle('paused',pa);p.title=t('recOpen');
  p.innerHTML=`${vwave()}<span class="nm">${esc(pa?STT('paused'):mtitle(lm))}</span>`
@@ -1103,10 +1101,9 @@ function voiceLevel(v){VW_T=Date.now();const a=Math.max(0,Math.min(4,v||0))/4;
  document.querySelectorAll('.vw').forEach(w=>[...w.children].forEach((i,j)=>i.style.height=VW_H[j]+'px'))}
 setInterval(()=>{if(Date.now()-VW_T>800&&VW_H.some(h=>h>3))voiceLevel(0)},400);   // no level for a while (paused, stalled): back to dots
 let liveOpen=true;   // the transcript under the "now" card; the chevron folds it away
-// Recording control in the meeting header: waveform + chevron (show/hide the transcript) | stop.
+// Live meeting's dock control: waveform + chevron (show/hide the transcript). Stop / Resume is in the recording pill at the top.
 function recCtl(m){const p=m.status==='paused';
- return `<span class="recctl ${p?'paused':''}" title="${esc(p?STT('paused'):(st.live_status||''))}"><button class="rcl ${liveOpen?'':'shut'}" title="${t(liveOpen?'hideTr':'showTr')}" onclick="liveOpen=!liveOpen;renderMain()">${vwave()}${ICON.chev}</button>`
-  +(p?`<button class="rcr" onclick="resumeRec(this)">${t('resume')}</button>`:`<button class="rcs" title="${t('pauseRec')}" onclick="pauseRec(this)"><i></i></button>`)+`</span>`}
+ return `<span class="recctl ${p?'paused':''}" title="${esc(p?STT('paused'):(st.live_status||''))}"><button class="rcl ${liveOpen?'':'shut'}" title="${t(liveOpen?'hideTr':'showTr')}" onclick="liveOpen=!liveOpen;renderMain()">${vwave()}${ICON.chev}</button></span>`}
 // The newest sentence sits in one "now" card (the words being spoken, then their translation);
 // everything before it is a plain transcript below, newest first.
 const ASR_STOP={},ASR_WHY={};    // meeting id -> why cloud live subtitles stopped (live.py live_asr_stopped), and the failed step (cloudasr._why)
