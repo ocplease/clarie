@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v7
 
       # uv 0.14 dropped --native-tls, which build.sh and package.sh pass: keep the 0.13 line until they change
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.7"
 
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@v7
 
       # uv 0.14 dropped --native-tls, which build.sh and package.sh pass: keep the 0.13 line until they change
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.7"
 
